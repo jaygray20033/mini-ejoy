@@ -14,6 +14,18 @@
     }
   }
 
+  // Chuẩn hoá trước khi hiển thị/dịch: bỏ thẻ HTML, [Music], ♪, gộp khoảng trắng.
+  function normalizeCue(text) {
+    return cleanCue(text)
+      .replace(
+        /[[(]\s*(music|applause|laughter|inaudible|silence|sound effect|background noise)\s*[\])]/gi,
+        " "
+      )
+      .replace(/[♪♫♬♩]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   // Trang có thể có nhiều <video> (preview, quảng cáo...). Ưu tiên video đang hiển thị to nhất.
   function findVideo() {
     const videos = [...document.querySelectorAll("video")];
@@ -75,6 +87,7 @@
 
   ME.util = {
     cleanCue,
+    normalizeCue,
     findVideo,
     pickEnglishTrack,
     activeTrackCues,

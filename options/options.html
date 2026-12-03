@@ -1,9 +1,281 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><title>Mini Ejoy - Cài đặt</title>
-<style>body{font:15px system-ui,Arial,sans-serif;max-width:640px;margin:24px auto;color:#222}</style>
-</head><body>
-<h2>Cài đặt Mini Ejoy</h2>
-<p>Phiên bản <span id="ver"></span></p>
-<p>TODO (Phase 6): ô nhập Gemini API key, cỡ chữ, màu, vị trí phụ đề, phím tắt, xoá cache.</p>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini Ejoy - Cài đặt</title>
+<style>
+  :root {
+    color-scheme: light;
+    --brand: #6a4cff;
+    --brand-soft: #efeaff;
+    --text: #1f2330;
+    --muted: #6b7280;
+    --line: #e7e8ee;
+    --bg: #f4f5f8;
+    --card: #ffffff;
+    --ok: #0f8a4b;
+    --err: #c0342b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, "Segoe UI", Arial, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { margin-bottom: 18px; }
+  h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.2px; }
+  h2 { margin: 0 0 6px; font-size: 16px; }
+  .sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 18px; margin-bottom: 14px;
+    box-shadow: 0 8px 24px rgba(24, 28, 48, .05);
+  }
+  .row {
+    display: flex; align-items: center; justify-content: space-between; gap: 18px;
+    padding: 11px 0; border-top: 1px solid var(--line);
+  }
+  .row:first-of-type { border-top: 0; }
+  .row .label { min-width: 150px; }
+  .row .label b { display: block; font-weight: 600; font-size: 14px; }
+  .row .label small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .control { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .control output {
+    min-width: 58px; text-align: right; font-variant-numeric: tabular-nums;
+    color: var(--muted); font-size: 13px;
+  }
+  input[type="range"] { width: 230px; accent-color: var(--brand); }
+  input[type="color"] {
+    width: 44px; height: 30px; padding: 2px; border: 1px solid var(--line);
+    border-radius: 8px; background: #fff; cursor: pointer;
+  }
+  select, input[type="number"] {
+    font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: var(--text); min-width: 150px;
+  }
+  input[type="checkbox"] {
+    appearance: none; width: 46px; height: 26px; border-radius: 999px;
+    background: #d7d9e2; position: relative; cursor: pointer; transition: background .15s;
+    flex-shrink: 0;
+  }
+  input[type="checkbox"]::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; transition: transform .15s;
+    box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  }
+  input[type="checkbox"]:checked { background: var(--brand); }
+  input[type="checkbox"]:checked::after { transform: translateX(20px); }
+  button {
+    font: 600 13.5px/1 system-ui, "Segoe UI", Arial, sans-serif; cursor: pointer;
+    border-radius: 9px; padding: 10px 14px; border: 1px solid var(--line);
+    background: #fff; color: var(--text);
+  }
+  button:hover { background: #f7f7fb; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:hover { filter: brightness(1.05); background: var(--brand); }
+  button.danger { color: var(--err); border-color: #f0c9c6; background: #fff7f6; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .status {
+    margin-left: auto; font-size: 13px; color: var(--muted);
+    min-height: 18px; transition: color .2s;
+  }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+
+  .preview { padding: 0; overflow: hidden; }
+  .preview .scene {
+    position: relative; height: 230px;
+    background:
+      radial-gradient(120% 90% at 15% 10%, rgba(106,76,255,.28), transparent 60%),
+      linear-gradient(135deg, #232840, #101321 60%, #1c1630);
+    overflow: hidden;
+  }
+  .preview .slide {
+    position: absolute; inset: 26px 34px 44px;
+    background: rgba(255,255,255,.94); border-radius: 10px;
+    padding: 18px 22px; color: #2a2f45;
+  }
+  .preview .slide b { display: block; font-size: 17px; margin-bottom: 8px; }
+  .preview .slide span { display: block; height: 8px; border-radius: 4px; background: #e4e6ef; margin: 7px 0; }
+  .preview .slide span.w80 { width: 80%; }
+  .preview .slide span.w65 { width: 65%; }
+  .preview .sub-box {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    max-width: min(88%, var(--pv-max-width, 1100px));
+    padding: 6px 14px; border-radius: 6px; text-align: center;
+    background: rgba(0,0,0,var(--pv-bg-alpha,.78)); color: #fff;
+    font-family: system-ui, "Segoe UI", Arial, sans-serif; text-shadow: 0 1px 2px #000;
+    transition: top .15s ease, bottom .15s ease;
+  }
+  .preview .sub-box[data-position="bottom"] { bottom: 14px; top: auto; }
+  .preview .sub-box[data-position="top"] { top: 14px; bottom: auto; }
+  .preview .sub-en {
+    display: block; color: var(--pv-en-color, #fff);
+    font-size: var(--pv-en-size, 20px); font-weight: var(--pv-en-weight, 500); line-height: 1.35;
+    margin-bottom: 2px;
+  }
+  .preview .sub-vi {
+    display: block; color: var(--pv-vi-color, #ffe27a);
+    font-size: var(--pv-vi-size, 22px); font-weight: var(--pv-vi-weight, 600); line-height: 1.35;
+  }
+  .hint {
+    margin: 8px 0 0; padding: 10px 12px; border-radius: 9px;
+    background: #fbf8ea; border: 1px solid #f0e6bd; color: #6a5a17; font-size: 13px;
+  }
+  code { background: #f0f1f6; padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Mini Ejoy</h1>
+    <p class="sub">Phụ đề song ngữ Anh – Việt cho Udemy và Coursera · Phiên bản <span id="ver">…</span></p>
+  </header>
+
+  <section class="card preview" aria-label="Xem trước phụ đề">
+    <div class="scene">
+      <div class="slide">
+        <b>Xem trước phụ đề</b>
+        <span class="w80"></span><span></span><span class="w65"></span>
+      </div>
+      <div class="sub-box" id="previewBox" data-position="bottom">
+        <span class="sub-en" id="previewEn">This is an example subtitle line.</span>
+        <span class="sub-vi" id="previewVi">Đây là một dòng phụ đề ví dụ.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Phụ đề</h2>
+    <label class="row">
+      <span class="label"><b>Hiện dòng tiếng Anh</b><small>Dòng gốc (EN) trong khung phụ đề.</small></span>
+      <span class="control"><input type="checkbox" id="showEnglish"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Hiện dòng tiếng Việt</b><small>Bản dịch tiếng Việt (EN → VI).</small></span>
+      <span class="control"><input type="checkbox" id="showVietnamese"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Ẩn phụ đề gốc của trang</b><small>Tránh chữ Anh bị trùng trên Udemy. Tắt dòng EN cũng tự ẩn phụ đề gốc.</small></span>
+      <span class="control"><input type="checkbox" id="hideNativeCaptions"></span>
+    </label>
+  </section>
+
+  <section class="card">
+    <h2>Giao diện</h2>
+    <label class="row">
+      <span class="label"><b>Vị trí</b><small>Đặt khung phụ đề ở trên hay dưới video.</small></span>
+      <span class="control">
+        <select id="position">
+          <option value="bottom">Dưới (mặc định)</option>
+          <option value="top">Trên</option>
+        </select>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Khoảng cách mép</b><small>Đẩy khung ra xa mép video.</small></span>
+      <span class="control">
+        <input type="range" id="marginPx" min="0" max="200" step="2">
+        <output id="marginPxOut">0 px</output>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Cỡ chữ tiếng Việt</b></span>
+      <span class="control">
+        <input type="range" id="viFontSize" min="12" max="48" step="1">
+        <output id="viFontSizeOut">22 px</output>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Cỡ chữ tiếng Anh</b></span>
+      <span class="control">
+        <input type="range" id="enFontSize" min="12" max="48" step="1">
+        <output id="enFontSizeOut">20 px</output>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Màu chữ tiếng Việt</b></span>
+      <span class="control"><input type="color" id="viColor"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Màu chữ tiếng Anh</b></span>
+      <span class="control"><input type="color" id="enColor"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Độ đậm tiếng Việt</b></span>
+      <span class="control">
+        <select id="viFontWeight">
+          <option value="300">Mảnh (300)</option>
+          <option value="400">Thường (400)</option>
+          <option value="500">Vừa (500)</option>
+          <option value="600">Đậm vừa (600)</option>
+          <option value="700">Đậm (700)</option>
+          <option value="800">Rất đậm (800)</option>
+        </select>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Độ đậm tiếng Anh</b></span>
+      <span class="control">
+        <select id="enFontWeight">
+          <option value="300">Mảnh (300)</option>
+          <option value="400">Thường (400)</option>
+          <option value="500">Vừa (500)</option>
+          <option value="600">Đậm vừa (600)</option>
+          <option value="700">Đậm (700)</option>
+          <option value="800">Rất đậm (800)</option>
+        </select>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Độ mờ nền đen</b><small>0% = trong suốt, 100% = đen đặc.</small></span>
+      <span class="control">
+        <input type="range" id="bgOpacity" min="0" max="1" step="0.01">
+        <output id="bgOpacityOut">78 %</output>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Độ rộng tối đa</b><small>Giới hạn để không che hết slide.</small></span>
+      <span class="control">
+        <input type="range" id="maxWidth" min="400" max="1600" step="20">
+        <output id="maxWidthOut">1100 px</output>
+      </span>
+    </label>
+  </section>
+
+  <section class="card">
+    <h2>Dịch</h2>
+    <label class="row">
+      <span class="label"><b>Engine dịch</b><small>Tự động: thử Google trước, lỗi thì chuyển MyMemory.</small></span>
+      <span class="control">
+        <select id="translateEngine">
+          <option value="auto">Tự động (khuyến nghị)</option>
+          <option value="google">Google (không cần key)</option>
+          <option value="mymemory">MyMemory</option>
+        </select>
+      </span>
+    </label>
+    <p class="hint">
+      Google có thể tạm chặn (429) nếu gọi quá nhiều; khi đó extension tự chuyển sang MyMemory trong 5 phút.
+      Bản dịch đã dịch được lưu lại, nên xem lại bài cũ sẽ nhanh hơn.
+    </p>
+    <div class="row">
+      <span class="label"><b>Cache bản dịch</b><small id="cacheInfo">Đang đọc…</small></span>
+      <span class="control"><button type="button" class="danger" id="clearCache">Xoá cache</button></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="actions">
+      <button type="button" class="primary" id="resetDefaults">Khôi phục mặc định</button>
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <p class="sub">Mẹo: nhấn <code>Alt + T</code> để bật/tắt nhanh phụ đề khi đang xem video.</p>
+</div>
+<script src="../lib/settings-schema.js"></script>
 <script src="options.js"></script>
-</body></html>
+</body>
+</html>

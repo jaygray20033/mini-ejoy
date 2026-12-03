@@ -21,6 +21,20 @@
   let lastPrefetchAt = 0;
   let lastTranscriptTryAt = 0;
   let running = false;
+  let settingsBound = false;
+
+  // Ẩn phụ đề gốc của trang khi: người dùng bật "ẩn phụ đề gốc",
+  // hoặc họ tắt dòng tiếng Anh (để không còn chữ Anh nào bị trùng).
+  // Khi tắt hẳn Mini Ejoy thì trả phụ đề gốc lại như cũ.
+  function nativeShouldHide() {
+    return !!(state.enabled && (C.hideNativeCaptions || !C.showEnglish));
+  }
+
+  function applyNativeVisibility() {
+    const root = document.documentElement;
+    if (!root) return;
+    root.classList.toggle("mini-ejoy-hide-native", nativeShouldHide());
+  }
 
   function reset(reason) {
     requestToken++;
@@ -34,6 +48,7 @@
     life.transcriptUrlTried = "";
     lastPrefetchAt = 0;
     lastTranscriptTryAt = 0;
+    applyNativeVisibility();
     ME.overlay.render(state);
     ME.log("reset:", reason);
   }
@@ -65,7 +80,7 @@
     state.currentText = text;
     if (text) ME.log("cue:", text);
 
-    if (!text) {
+    if (!text || !C.showVietnamese) {
       state.viText = "";
       ME.overlay.render(state);
       return;
@@ -119,7 +134,7 @@
   }
 
   function prefetchUpcoming(now) {
-    if (!state.enabled) return;
+    if (!state.enabled || !C.showVietnamese) return;
     if (!life.transcript || !life.transcript.length || !state.video) return;
     if (now - lastPrefetchAt < 2000) return;
     lastPrefetchAt = now;
@@ -128,7 +143,7 @@
     const texts = life.transcript
       .filter((c) => c.end >= t && c.start <= t + C.prefetchWindowSec)
       .slice(0, C.prefetchCount)
-      .map((c) => c.text)
+      .map((c) => ME.util.normalizeCue(c.text))
       .filter((x) => x && x !== state.currentText);
 
     if (texts.length) {
@@ -185,7 +200,8 @@
       }
     }
 
-    const text = state.enabled ? adapter.getText(state) : "";
+    const raw = state.enabled ? adapter.getText(state) : "";
+    const text = raw ? ME.util.normalizeCue(raw) : "";
     if (text !== state.currentText) onNewText(text);
 
     maybeCaptionHint(now, text);
@@ -197,9 +213,32 @@
   function toggle() {
     state.enabled = !state.enabled;
     requestToken++;
+    ME.translator.cancelPending();
     if (adapter.onToggle) adapter.onToggle(state.enabled);
     state.currentText = "";
     state.viText = "";
+    applyNativeVisibility();
+    ME.overlay.render(state);
+  }
+
+  // Cài đặt đổi (từ trang Options hoặc storage đồng bộ) -> áp ngay, không cần tải lại.
+  function onSettingsChange() {
+    applyNativeVisibility();
+    ME.overlay.applySettings();
+
+    if (!C.showVietnamese) {
+      requestToken++;
+      ME.translator.cancelPending();
+      state.viText = "";
+      ME.overlay.render(state);
+      return;
+    }
+
+    // Vừa bật lại tiếng Việt -> dịch lại câu đang hiện.
+    if (state.enabled && state.currentText && !state.viText) {
+      onNewText(state.currentText);
+      return;
+    }
     ME.overlay.render(state);
   }
 
@@ -217,6 +256,11 @@
   function start(a) {
     adapter = a;
     ME.overlay.init(adapter);
+    if (!settingsBound && ME.settings) {
+      settingsBound = true;
+      ME.settings.subscribe(onSettingsChange);
+    }
+    applyNativeVisibility();
     bindVideo(adapter.findVideo());
     lastVideoKey = ME.util.videoKey(state.video);
     if (adapter.prepare) adapter.prepare();

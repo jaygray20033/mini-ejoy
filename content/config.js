@@ -1,12 +1,27 @@
-// Cài đặt chung. Sửa ở đây nếu muốn đổi cỡ chữ, màu, vị trí...
+// Cài đặt chung + giá trị mặc định (phần người dùng chỉnh nằm ở trang Options).
 (() => {
   const ME = (window.MiniEjoy = window.MiniEjoy || {});
+  const S = window.MiniEjoySettings;
+  const d = S.DEFAULTS;
+
   ME.sites = ME.sites || {};
   ME.config = {
     targetLang: "vi",
-    viFontSize: "22px",
-    viColor: "#ffe27a",
-    enFontSize: "20px",
+    translateEngine: d.translateEngine,
+    showEnglish: d.showEnglish,
+    showVietnamese: d.showVietnamese,
+    hideNativeCaptions: d.hideNativeCaptions,
+    position: d.position,
+    marginPx: d.marginPx,
+    viFontSize: d.viFontSize + "px",
+    enFontSize: d.enFontSize + "px",
+    viColor: d.viColor,
+    enColor: d.enColor,
+    bgOpacity: d.bgOpacity,
+    viFontWeight: d.viFontWeight,
+    enFontWeight: d.enFontWeight,
+    maxWidth: d.maxWidth,
+
     courseraBottomOffset: 64, // px từ đáy video lên (tránh thanh điều khiển)
     udemyBottomOffset: 80, // px dự phòng khi không tìm thấy element caption
     checkIntervalMs: 100,

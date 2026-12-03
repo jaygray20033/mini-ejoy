@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mini Ejoy (Udemy + Coursera)",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Phụ đề song ngữ Anh - Việt cho Udemy và Coursera (dùng cá nhân).",
   "permissions": ["storage"],
   "host_permissions": [
@@ -17,10 +17,12 @@
     {
       "matches": ["https://*.udemy.com/*", "https://*.coursera.org/*"],
       "js": [
+        "lib/settings-schema.js",
         "content/config.js",
         "lib/cache.js",
         "lib/vtt-parser.js",
         "content/site-utils.js",
+        "content/settings.js",
         "content/sites/udemy.js",
         "content/sites/coursera.js",
         "content/overlay.js",

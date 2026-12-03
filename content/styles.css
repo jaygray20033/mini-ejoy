@@ -1,1 +1,9 @@
-/* CSS chèn vào trang (ngoài Shadow DOM). Hiện chưa cần; dành cho popup tra từ ở Phase 4. */
+/* CSS chèn vào trang (ngoài Shadow DOM). */
+
+/* Ẩn phụ đề gốc của Udemy khi người dùng bật "Ẩn phụ đề gốc"
+   hoặc tắt dòng tiếng Anh. Dùng opacity (không dùng display:none) để
+   Udemy vẫn đọc được innerText -> engine vẫn lấy được câu để dịch. */
+html.mini-ejoy-hide-native [data-purpose="captions-cue-text"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
