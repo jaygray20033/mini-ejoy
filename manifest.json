@@ -1,18 +1,35 @@
 {
   "manifest_version": 3,
   "name": "Mini Ejoy (Udemy + Coursera)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Phụ đề song ngữ Anh - Việt cho Udemy và Coursera (dùng cá nhân).",
+  "permissions": ["storage"],
   "host_permissions": [
     "https://translate.googleapis.com/*",
-    "https://api.mymemory.translated.net/*"
+    "https://api.mymemory.translated.net/*",
+    "https://api.dictionaryapi.dev/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": { "service_worker": "background/service-worker.js", "type": "module" },
   "content_scripts": [
     {
       "matches": ["https://*.udemy.com/*", "https://*.coursera.org/*"],
-      "js": ["content.js"],
+      "js": [
+        "content/config.js",
+        "lib/cache.js",
+        "lib/vtt-parser.js",
+        "content/sites/udemy.js",
+        "content/sites/coursera.js",
+        "content/overlay.js",
+        "content/subtitle-engine.js",
+        "content/word-popup.js",
+        "content/player-controls.js",
+        "content/main.js"
+      ],
+      "css": ["content/styles.css"],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "action": { "default_popup": "popup/popup.html", "default_title": "Mini Ejoy" },
+  "options_page": "options/options.html",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
 }

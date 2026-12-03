@@ -1,0 +1,23 @@
+# Tài liệu/ghi chú cá nhân - không đẩy lên GitHub
+docs/
+
+# File đóng gói
+*.zip
+
+# Bí mật / khoá API (đừng bao giờ commit)
+.env
+.env.*
+*.pem
+*.key
+
+# Node (nếu sau này dùng bundler)
+node_modules/
+dist/
+npm-debug.log*
+
+# File rác của hệ điều hành / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
