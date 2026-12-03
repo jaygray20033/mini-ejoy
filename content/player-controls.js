@@ -8,7 +8,10 @@
       window.addEventListener(
         "keydown",
         (e) => {
-          if (e.altKey && e.code === "KeyT") onToggle();
+          if (!e.altKey || e.code !== "KeyT") return;
+          if (ME.util.isTypingTarget(e.target)) return; // không cướp phím khi đang gõ
+          e.preventDefault();
+          onToggle();
         },
         true
       );
