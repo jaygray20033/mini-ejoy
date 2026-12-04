@@ -14,8 +14,40 @@
     --line: #e7e8ee;
     --bg: #f4f5f8;
     --card: #ffffff;
+    --input-bg: #ffffff;
+    --subtle-bg: #fafbfe;
     --ok: #0f8a4b;
     --err: #c0342b;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --brand: #8b74ff;
+    --brand-soft: rgba(139, 116, 255, .18);
+    --text: #eef0f6;
+    --muted: #9aa2b8;
+    --line: #2b3044;
+    --bg: #111420;
+    --card: #191d2e;
+    --input-bg: #121524;
+    --subtle-bg: #141827;
+    --ok: #34d399;
+    --err: #f87171;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --brand: #8b74ff;
+      --brand-soft: rgba(139, 116, 255, .18);
+      --text: #eef0f6;
+      --muted: #9aa2b8;
+      --line: #2b3044;
+      --bg: #111420;
+      --card: #191d2e;
+      --input-bg: #121524;
+      --subtle-bg: #141827;
+      --ok: #34d399;
+      --err: #f87171;
+    }
   }
   * { box-sizing: border-box; }
   body {
@@ -48,11 +80,11 @@
   input[type="range"] { width: 220px; accent-color: var(--brand); }
   input[type="color"] {
     width: 44px; height: 30px; padding: 2px; border: 1px solid var(--line);
-    border-radius: 8px; background: #fff; cursor: pointer;
+    border-radius: 8px; background: var(--input-bg); cursor: pointer;
   }
   select, input[type="number"], input[type="text"], input[type="password"] {
     font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
-    background: #fff; color: var(--text);
+    background: var(--input-bg); color: var(--text);
   }
   select { min-width: 170px; }
   input[type="checkbox"] {
@@ -70,13 +102,13 @@
   button {
     font: 600 13.5px/1 system-ui, "Segoe UI", Arial, sans-serif; cursor: pointer;
     border-radius: 9px; padding: 9px 13px; border: 1px solid var(--line);
-    background: #fff; color: var(--text);
+    background: var(--input-bg); color: var(--text);
   }
-  button:hover { background: #f7f7fb; }
+  button:hover { filter: brightness(.97); }
   button:disabled { opacity: .6; cursor: default; }
   button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
   button.primary:hover { filter: brightness(1.05); background: var(--brand); }
-  button.danger { color: var(--err); border-color: #f0c9c6; background: #fff7f6; }
+  button.danger { color: var(--err); border-color: rgba(248, 113, 113, .45); background: rgba(248, 113, 113, .1); }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .status {
     margin-left: auto; font-size: 13px; color: var(--muted);
@@ -126,7 +158,7 @@
     background: #fbf8ea; border: 1px solid #f0e6bd; color: #6a5a17; font-size: 13px;
   }
   .hint.privacy {
-    background: #f3f4f8; border-color: #dfe2ec; color: #4b5268;
+    background: var(--subtle-bg); border-color: var(--line); color: var(--muted);
   }
   .test-out {
     margin-top: 8px; font-size: 13px; padding: 8px 11px; border-radius: 8px; display: none;
@@ -143,7 +175,7 @@
   }
   .glossary-list {
     margin-top: 12px; max-height: 280px; overflow: auto;
-    border: 1px solid var(--line); border-radius: 10px; background: #fafbfe;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--subtle-bg);
   }
   .g-item {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -164,7 +196,7 @@
     padding: 4px 8px; font-size: 12px; border-radius: 6px; color: var(--muted);
   }
   .g-del:hover { color: var(--err); border-color: #f0c9c6; background: #fff7f6; }
-  code { background: #f0f1f6; padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+  code { background: var(--subtle-bg); border: 1px solid var(--line); padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -172,10 +204,10 @@
   <header>
     <div>
       <h1>Mini Ejoy</h1>
-      <p class="sub">Phụ đề song ngữ, dịch ngữ cảnh &amp; tra từ cho Udemy, Coursera và YouTube · Phiên bản <span id="ver">…</span></p>
+      <p class="sub"><span data-i18n="opt.subtitle">Phụ đề song ngữ, dịch ngữ cảnh &amp; tra từ cho Udemy, Coursera và YouTube · Phiên bản </span><span id="ver">…</span></p>
     </div>
     <div class="actions">
-      <button type="button" id="openVocab">📚 Mở Sổ từ vựng</button>
+      <button type="button" id="openVocab" data-i18n="opt.openVocab">📚 Mở Sổ từ vựng</button>
     </div>
   </header>
 
@@ -193,57 +225,57 @@
   </section>
 
   <section class="card">
-    <h2>Phụ đề &amp; Tra từ</h2>
+    <h2 data-i18n="opt.secSub">Phụ đề &amp; Tra từ</h2>
     <label class="row">
-      <span class="label"><b>Hiện dòng tiếng Anh</b><small>Dòng gốc (EN) trong khung phụ đề.</small></span>
+      <span class="label"><b data-i18n="opt.showEn">Hiện dòng tiếng Anh</b><small data-i18n="opt.showEnSub">Dòng gốc (EN) trong khung phụ đề.</small></span>
       <span class="control"><input type="checkbox" id="showEnglish"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Hiện dòng tiếng Việt</b><small>Bản dịch tiếng Việt của câu hoàn chỉnh đang phát.</small></span>
+      <span class="label"><b data-i18n="opt.showVi">Hiện dòng tiếng Việt</b><small data-i18n="opt.showViSub">Bản dịch tiếng Việt của câu hoàn chỉnh đang phát.</small></span>
       <span class="control"><input type="checkbox" id="showVietnamese"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Ẩn phụ đề gốc của trang</b><small>Tránh chữ Anh bị trùng trên Udemy/YouTube. Bật tra từ hoặc tắt dòng EN cũng tự ẩn phụ đề gốc.</small></span>
+      <span class="label"><b data-i18n="opt.hideNative">Ẩn phụ đề gốc của trang</b><small data-i18n="opt.hideNativeSub">Tránh chữ Anh bị trùng trên Udemy/YouTube. Bật tra từ hoặc tắt dòng EN cũng tự ẩn phụ đề gốc.</small></span>
       <span class="control"><input type="checkbox" id="hideNativeCaptions"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Tra từ khi rê/click chuột (kiểu Ejoy)</b><small>Bọc từng từ tiếng Anh để hover/click/bôi đen xem nghĩa, phiên âm IPA, phát âm và lưu từ.</small></span>
+      <span class="label"><b data-i18n="opt.wordLookup">Tra từ khi rê/click chuột (kiểu Ejoy)</b><small data-i18n="opt.wordLookupSub">Bọc từng từ tiếng Anh để hover/click/bôi đen xem nghĩa, phiên âm IPA, phát âm và lưu từ.</small></span>
       <span class="control"><input type="checkbox" id="wordLookup"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Tự tạm dừng video khi tra từ (Auto-pause)</b><small>Tạm dừng khi di chuột vào phụ đề tiếng Anh hoặc khi đang mở popup tra từ.</small></span>
+      <span class="label"><b data-i18n="opt.autoPause">Tự tạm dừng video khi tra từ (Auto-pause)</b><small>Tạm dừng khi di chuột vào phụ đề tiếng Anh hoặc khi đang mở popup tra từ.</small></span>
       <span class="control"><input type="checkbox" id="autoPause"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Tự phát tiếp khi rời chuột</b><small>Tự phát lại video khi đóng popup và đưa chuột ra ngoài phụ đề (chỉ khi trước đó do Auto-pause dừng).</small></span>
+      <span class="label"><b data-i18n="opt.autoResume">Tự phát tiếp khi rời chuột</b><small>Tự phát lại video khi đóng popup và đưa chuột ra ngoài phụ đề (chỉ khi trước đó do Auto-pause dừng).</small></span>
       <span class="control"><input type="checkbox" id="autoResume"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Thanh nút điều khiển học tập trên video</b><small>Hiện thanh nút nhỏ (Câu trước/sau, Lặp câu, Shadowing, Bookmark, Tốc độ, Transcript) dưới phụ đề.</small></span>
+      <span class="label"><b data-i18n="opt.showCtrlBar">Thanh nút điều khiển học tập trên video</b><small>Hiện thanh nút nhỏ (Câu trước/sau, Lặp câu, Shadowing, Bookmark, Tốc độ, Transcript) dưới phụ đề.</small></span>
       <span class="control"><input type="checkbox" id="showControlBar"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Chế độ Shadowing (Auto-pause cuối câu)</b><small>Tự động dừng video ở cuối mỗi câu để bạn nhại lại (phím nhanh: <code>Alt + S</code>).</small></span>
+      <span class="label"><b data-i18n="opt.shadowing">Chế độ Shadowing (Auto-pause cuối câu)</b><small>Tự động dừng video ở cuối mỗi câu để bạn nhại lại (phím nhanh: <code>Alt + S</code>).</small></span>
       <span class="control"><input type="checkbox" id="shadowingMode"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Số lần lặp câu mặc định</b><small>Số lần lặp khi nhấn <code>Alt + R</code> hoặc nút 🔁 (nhấn thêm lần nữa để lặp vô hạn).</small></span>
+      <span class="label"><b data-i18n="opt.loopCount">Số lần lặp câu mặc định</b><small>Số lần lặp khi nhấn <code>Alt + R</code> hoặc nút 🔁 (nhấn thêm lần nữa để lặp vô hạn).</small></span>
       <span class="control"><input type="number" id="loopCount" min="1" max="10" style="min-width:90px"></span>
     </label>
   </section>
 
   <section class="card">
-    <h2>Dịch chuẩn hơn &amp; Gemini AI</h2>
+    <h2 data-i18n="opt.secTranslate">Dịch chuẩn hơn &amp; Gemini AI</h2>
     <label class="row">
-      <span class="label"><b>Gộp cue bị cắt đôi thành câu hoàn chỉnh</b><small>Gom các cue liền kề theo dấu câu/khoảng nghỉ trước khi dịch; dòng EN vẫn hiện đúng cue gốc.</small></span>
+      <span class="label"><b data-i18n="opt.mergeSub">Gộp cue bị cắt đôi thành câu hoàn chỉnh</b><small>Gom các cue liền kề theo dấu câu/khoảng nghỉ trước khi dịch; dòng EN vẫn hiện đúng cue gốc.</small></span>
       <span class="control"><input type="checkbox" id="mergeSubtitles"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Tự giữ nguyên từ viết hoa giữa câu</b><small>Bảo vệ tên người, địa danh viết hoa giữa câu không bị dịch nghĩa đen.</small></span>
+      <span class="label"><b data-i18n="opt.properNouns">Tự giữ nguyên từ viết hoa giữa câu</b><small>Bảo vệ tên người, địa danh viết hoa giữa câu không bị dịch nghĩa đen.</small></span>
       <span class="control"><input type="checkbox" id="protectProperNouns"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Engine dịch</b><small>Tự động: dùng Gemini nếu đã nhập key, hết quota/lỗi tự chuyển Google → MyMemory.</small></span>
+      <span class="label"><b data-i18n="opt.engine">Engine dịch</b><small>Tự động: dùng Gemini nếu đã nhập key, hết quota/lỗi tự chuyển Google → MyMemory.</small></span>
       <span class="control">
         <select id="translateEngine">
           <option value="auto">Tự động (khuyến nghị)</option>
@@ -285,12 +317,12 @@
     </p>
     <div class="row" style="margin-top:8px">
       <span class="label"><b>Cache bản dịch lâu dài</b><small id="cacheInfo">Đang đọc…</small></span>
-      <span class="control"><button type="button" class="danger" id="clearCache">Xoá cache</button></span>
+      <span class="control"><button type="button" class="danger" id="clearCache" data-i18n="opt.clearCache">Xoá cache</button></span>
     </div>
   </section>
 
   <section class="card">
-    <h2>Từ điển thuật ngữ riêng (Glossary)</h2>
+    <h2 data-i18n="opt.secGlossary">Từ điển thuật ngữ riêng (Glossary)</h2>
     <p class="sub">Giữ nguyên tên riêng/món ăn/công nghệ (vd: <code>bunny chow</code>, <code>Docker</code>) hoặc ép dịch cố định. Bạn cũng có thể bấm <b>🚫 Đừng dịch từ này</b> ngay trong popup tra từ lúc đang học.</p>
 
     <div class="glossary-form">
@@ -315,9 +347,32 @@
   </section>
 
   <section class="card">
-    <h2>Giao diện</h2>
+    <h2 data-i18n="opt.secStyle">Giao diện &amp; Hệ thống</h2>
     <label class="row">
-      <span class="label"><b>Vị trí</b><small>Đặt khung phụ đề ở trên hay dưới video.</small></span>
+      <span class="label"><b data-i18n="opt.theme">Chế độ màu (Theme)</b><small>Áp dụng cho Popup, Cài đặt và Sổ từ vựng.</small></span>
+      <span class="control">
+        <select id="theme">
+          <option value="auto" data-i18n="opt.themeAuto">Theo hệ thống (Tự động)</option>
+          <option value="light" data-i18n="opt.themeLight">Sáng (Light)</option>
+          <option value="dark" data-i18n="opt.themeDark">Tối (Dark)</option>
+        </select>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b data-i18n="opt.uiLang">Ngôn ngữ giao diện</b><small>Tiếng Việt / English cho trang Cài đặt &amp; Popup.</small></span>
+      <span class="control">
+        <select id="uiLang">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+        </select>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b data-i18n="opt.debug">Ghi log gỡ lỗi (Debug Console)</b><small data-i18n="opt.debugSub">In log chi tiết [MiniEjoy] trong DevTools Console để kiểm tra lỗi.</small></span>
+      <span class="control"><input type="checkbox" id="debug"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b data-i18n="opt.position">Vị trí phụ đề</b><small>Đặt khung phụ đề ở trên hay dưới video.</small></span>
       <span class="control">
         <select id="position">
           <option value="bottom">Dưới (mặc định)</option>
@@ -398,7 +453,8 @@
 
   <section class="card">
     <div class="actions">
-      <button type="button" class="primary" id="resetDefaults">Khôi phục mặc định</button>
+      <button type="button" class="primary" id="resetDefaults" data-i18n="opt.resetDefaults">Khôi phục mặc định</button>
+      <button type="button" class="danger" id="wipeAllData" data-i18n="opt.wipeAll">Xoá toàn bộ dữ liệu</button>
       <span class="status" id="status" role="status" aria-live="polite"></span>
     </div>
   </section>
@@ -406,6 +462,7 @@
   <p class="sub">Phím tắt học tập: <code>Alt + ,</code> câu trước · <code>Alt + .</code> câu sau · <code>Alt + R</code> lặp câu · <code>Alt + S</code> shadowing · <code>Alt + B</code> bookmark · <code>Alt + H</code> transcript · <code>Alt + 1/2</code> ẩn/hiện EN/VI · <code>Alt + T</code> bật/tắt nhanh (đổi thêm tại <code>chrome://extensions/shortcuts</code>).</p>
 </div>
 <script src="../lib/settings-schema.js"></script>
+<script src="../lib/i18n.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

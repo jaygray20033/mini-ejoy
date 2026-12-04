@@ -32,6 +32,7 @@ import {
   bookmarkSave,
   bookmarkRemove,
   bookmarkList,
+  bookmarkClear,
   getVocabStats,
   exportAllData,
   importAllData,
@@ -192,6 +193,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "clear-translate-cache":
         await Promise.all([cacheClear(), aiCacheClear()]);
         return { ok: true };
+      case "wipe-all-data": {
+        await Promise.all([
+          cacheClear(),
+          aiCacheClear(),
+          vocabClear(),
+          bookmarkClear(),
+          setGeminiSecret(""),
+        ]);
+        try {
+          await chrome.storage.local.clear();
+        } catch (e) {}
+        try {
+          await chrome.storage.sync.clear();
+        } catch (e) {}
+        try {
+          if (chrome.storage.session) await chrome.storage.session.clear();
+        } catch (e) {}
+        // Nạp lại danh sách thuật ngữ mẫu mặc định sạch sẽ
+        await getGlossary();
+        return { ok: true };
+      }
       case "ping":
         return { ok: true, version: chrome.runtime.getManifest().version };
       default:

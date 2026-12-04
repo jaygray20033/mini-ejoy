@@ -391,7 +391,14 @@
   }
 
   function init() {
+    if (host) return;
+    try {
+      for (const old of document.querySelectorAll('[data-mini-ejoy-host="ai-modal"]')) {
+        if (old.parentNode) old.parentNode.removeChild(old);
+      }
+    } catch (e) {}
     host = document.createElement("div");
+    host.setAttribute("data-mini-ejoy-host", "ai-modal");
     host.style.cssText =
       "all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;";
     shadow = host.attachShadow({ mode: "open" });

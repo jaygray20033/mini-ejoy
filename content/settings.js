@@ -34,6 +34,9 @@
     ME.config.viFontWeight = current.viFontWeight;
     ME.config.enFontWeight = current.enFontWeight;
     ME.config.maxWidth = current.maxWidth;
+    ME.config.theme = current.theme;
+    ME.config.uiLang = current.uiLang;
+    ME.config.debug = !!current.debug;
   }
 
   function notify(meta) {

@@ -30,6 +30,8 @@
     viFontWeight: d.viFontWeight,
     enFontWeight: d.enFontWeight,
     maxWidth: d.maxWidth,
+    theme: d.theme,
+    uiLang: d.uiLang,
 
     courseraBottomOffset: 64, // px từ đáy video lên (tránh thanh điều khiển)
     udemyBottomOffset: 80, // px dự phòng khi không tìm thấy element caption
@@ -42,7 +44,7 @@
     prefetchCount: 12, // số cue dịch trước (khi lấy được danh sách cue/VTT)
     prefetchWindowSec: 30, // chỉ dịch trước các cue trong khoảng thời gian này
     captionHintDelayMs: 12000, // chờ bao lâu trước khi nhắc bật CC
-    debug: false, // bật true nếu cần log chi tiết trong DevTools
+    debug: !!d.debug, // bật/tắt trực tiếp trong trang Options
   };
 
   ME.log = (...args) => {

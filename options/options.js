@@ -4,6 +4,7 @@
 // - Quản lý Glossary (thêm/xoá/lọc/xuất JSON/nhập JSON).
 (() => {
   const S = window.MiniEjoySettings;
+  const I18N = window.MiniEjoyI18n;
   const KEY = S.STORAGE_KEY;
   const GLOSSARY_KEY = "miniEjoyGlossaryV1";
 
@@ -32,6 +33,9 @@
     "maxWidth",
     "translateEngine",
     "geminiModel",
+    "theme",
+    "uiLang",
+    "debug",
   ];
 
   let area = "sync";
@@ -39,6 +43,8 @@
   let glossaryEntries = [];
   let saveTimer = 0;
   let statusTimer = 0;
+  let wipeArmed = false;
+  let wipeTimer = 0;
 
   function setStatus(text, kind) {
     const el = $("status");
@@ -77,6 +83,9 @@
       maxWidth: Number($("maxWidth").value),
       translateEngine: $("translateEngine").value,
       geminiModel: $("geminiModel").value.trim() || S.DEFAULTS.geminiModel,
+      theme: $("theme").value,
+      uiLang: $("uiLang").value,
+      debug: $("debug").checked,
     });
   }
 
@@ -104,6 +113,13 @@
     $("maxWidth").value = s.maxWidth;
     $("translateEngine").value = s.translateEngine;
     $("geminiModel").value = s.geminiModel || S.DEFAULTS.geminiModel;
+    $("theme").value = s.theme || "auto";
+    $("uiLang").value = s.uiLang || "vi";
+    $("debug").checked = !!s.debug;
+    if (I18N) {
+      I18N.applyTheme(s.theme);
+      I18N.applyDomI18n(s.uiLang);
+    }
     updatePreview();
   }
 
@@ -168,13 +184,17 @@
 
   function queueSave() {
     current = S.normalize({ ...current, ...readForm() });
+    if (I18N) {
+      I18N.applyTheme(current.theme);
+      I18N.applyDomI18n(current.uiLang);
+    }
     updatePreview();
-    setStatus("Đang lưu…");
+    setStatus(I18N ? I18N.t("opt.saving", current.uiLang) : "Đang lưu…");
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
       try {
         await persist(current);
-        setStatus("Đã lưu", "ok");
+        setStatus(I18N ? I18N.t("opt.saved", current.uiLang) : "Đã lưu", "ok");
       } catch (e) {
         setStatus("Không lưu được cài đặt", "err");
       }
@@ -498,6 +518,41 @@
 
     $("clearCache").addEventListener("click", clearCache);
     $("resetDefaults").addEventListener("click", resetDefaults);
+    $("wipeAllData").addEventListener("click", async () => {
+      const btn = $("wipeAllData");
+      if (!wipeArmed) {
+        wipeArmed = true;
+        btn.textContent = I18N
+          ? I18N.t("opt.wipeConfirm", current.uiLang)
+          : "Bấm lần nữa để xác nhận xoá sạch!";
+        clearTimeout(wipeTimer);
+        wipeTimer = setTimeout(() => {
+          wipeArmed = false;
+          btn.textContent = I18N
+            ? I18N.t("opt.wipeAll", current.uiLang)
+            : "Xoá toàn bộ dữ liệu";
+        }, 4500);
+        return;
+      }
+
+      wipeArmed = false;
+      clearTimeout(wipeTimer);
+      btn.disabled = true;
+      const res = await send({ type: "wipe-all-data" });
+      btn.disabled = false;
+      current = S.normalize(null);
+      applyForm(current);
+      await persist(current);
+      await Promise.all([refreshGeminiKeyStatus(), loadGlossary(), refreshCache()]);
+      setStatus(
+        res && res.ok
+          ? I18N
+            ? I18N.t("opt.wipedOk", current.uiLang)
+            : "Đã xoá toàn bộ dữ liệu và khôi phục mặc định."
+          : "Không xoá hết được dữ liệu.",
+        res && res.ok ? "ok" : "err"
+      );
+    });
 
     chrome.storage.onChanged.addListener((changes, name) => {
       if (name === "local" && changes[GLOSSARY_KEY]) {

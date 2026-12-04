@@ -1,6 +1,6 @@
 # Mini Ejoy
 
-Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ Anh–Việt**, **dịch chuẩn theo câu hoàn chỉnh + thuật ngữ + Gemini AI**, **rê/click tra từ tức thì**, **điều khiển học tập (lặp câu, shadowing, transcript)** và **sổ từ vựng / bookmark** trên **Udemy**, **Coursera** và **YouTube**.
+Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ Anh–Việt**, **dịch chuẩn theo câu hoàn chỉnh + thuật ngữ + Gemini AI**, **rê/click tra từ tức thì**, **điều khiển học tập (lặp câu, shadowing, transcript)** và **sổ từ vựng / ôn tập Leitner** trên **Udemy**, **Udemy Business**, **Coursera** và **YouTube**.
 
 ## Cài đặt
 
@@ -32,11 +32,14 @@ Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ An
 - **Dịch chuẩn hơn (Phase 3B)**:
   - **Tầng A (không cần key)**: gộp cue bị cắt đôi thành câu hoàn chỉnh trước khi dịch + bảo vệ thuật ngữ/tên riêng bằng Glossary Placeholder.
   - **Tầng B (Gemini free key)**: dịch & prefetch theo lô 12 câu kèm tên khoá/bài + câu trước làm ngữ cảnh; hết quota tự rơi về Google → MyMemory.
+- **Độ ổn định & Trải nghiệm (Phase 8)**:
+  - Hỗ trợ giao diện **Sáng / Tối / Theo hệ thống (Dark/Light/Auto)** và ngôn ngữ **Tiếng Việt / English** cho Popup, Cài đặt & Sổ từ vựng.
+  - Tự giữ phụ đề tiếng Anh gốc kèm thông báo nhỏ khi mất mạng / lỗi dịch vụ và tự hồi phục khi có mạng lại; hỗ trợ cả **Udemy Business** (`*.udemybusiness.com`), cửa sổ hẹp, công tắc **Debug** và nút **Xoá toàn bộ dữ liệu**.
 
 ## Cấu trúc thư mục
 
 ```
-manifest.json                   # Manifest V3 (v0.9.0) + manifest.commands
+manifest.json                   # Manifest V3 (v0.9.5) + manifest.commands + Udemy Business
 background/service-worker.js    # dịch đơn/lô, Gemini AI Plus, Glossary, từ điển, IndexedDB, commands
 content/
   config.js                     # cấu hình mặc định + log
@@ -44,7 +47,7 @@ content/
   settings.js                   # nạp/lưu/áp dụng cài đặt
   site-utils.js                 # helper dùng chung + lấy tên khoá học/bài giảng
   sentence-merger.js            # gộp cue VTT/track & bộ đệm trượt thành câu hoàn chỉnh
-  sites/udemy.js                # adapter Udemy (DOM)
+  sites/udemy.js                # adapter Udemy & Udemy Business (DOM + <track> fallback)
   sites/coursera.js             # adapter Coursera (textTracks + VTT fallback)
   sites/youtube.js              # adapter YouTube (DOM segment/line + debounce + câu cuộn)
   word-utils.js                 # tách từ, đoán lemma, đánh dấu từ đã lưu
@@ -57,7 +60,8 @@ content/
   player-controls.js            # phím tắt học tập + Auto-pause / Auto-resume
   styles.css                    # ẩn phụ đề gốc của trang
 lib/
-  settings-schema.js            # schema cài đặt dùng chung
+  settings-schema.js            # schema cài đặt dùng chung (theme, uiLang, debug...)
+  i18n.js                       # từ điển giao diện song ngữ VI/EN & áp dụng Dark/Light theme
   glossary.js                   # quản lý Glossary + placeholder [[T0]] + tên riêng viết hoa
   prompts.js                    # mẫu prompt JSON cho dịch lô Gemini & AI Plus (giải thích, nghĩa từ, tóm tắt)
   ai-plus.js                    # gọi Gemini AI Plus, parse JSON an toàn, chia nhỏ bài dài, cache AI lâu dài
@@ -75,4 +79,4 @@ icons/
 
 ## Trạng thái
 
-Đã hoàn thành **Phase 0–7 (gồm cả mục 4D YouTube và Phase 3B)**, kiểm thử tự động **86/86 PASS**. Kế hoạch chi tiết xem tại `docs/todo.md`.
+Đã hoàn thành **Phase 0–8 (gồm cả mục 4D YouTube, Udemy Business và Phase 3B)**, kiểm thử tự động **100/100 PASS**. Kế hoạch chi tiết xem tại `docs/todo.md`.

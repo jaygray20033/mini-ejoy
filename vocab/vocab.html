@@ -6,6 +6,7 @@
 <title>Mini Ejoy - Sổ từ vựng &amp; Ôn tập Flashcard</title>
 <style>
   :root {
+    color-scheme: light;
     --brand: #6a4cff;
     --brand-soft: #efeaff;
     --text: #1f2330;
@@ -13,9 +14,40 @@
     --line: #e6e8f0;
     --bg: #f4f5f8;
     --card: #ffffff;
+    --soft: #f4f5f8;
     --ok: #0f8a4b;
     --warn: #d97706;
     --err: #c0342b;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --brand: #8b74ff;
+    --brand-soft: rgba(139, 116, 255, .18);
+    --text: #eef0f6;
+    --muted: #9aa2b8;
+    --line: #2b3044;
+    --bg: #111420;
+    --card: #191d2e;
+    --soft: #131726;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --brand: #8b74ff;
+      --brand-soft: rgba(139, 116, 255, .18);
+      --text: #eef0f6;
+      --muted: #9aa2b8;
+      --line: #2b3044;
+      --bg: #111420;
+      --card: #191d2e;
+      --soft: #131726;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+    }
   }
   * { box-sizing: border-box; }
   body {
@@ -59,18 +91,18 @@
   }
   input[type="search"], input[type="text"], textarea, select {
     font: inherit; font-size: 14px; padding: 8px 11px; border-radius: 8px;
-    border: 1px solid var(--line); background: #fff; color: var(--text);
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
   }
   input[type="search"] { flex: 1; min-width: 210px; }
   button {
     font: 600 13.5px/1 system-ui, "Segoe UI", Arial, sans-serif; cursor: pointer;
     border-radius: 8px; padding: 9px 13px; border: 1px solid var(--line);
-    background: #fff; color: var(--text);
+    background: var(--card); color: var(--text);
   }
-  button:hover { background: #f7f7fb; }
+  button:hover { filter: brightness(.97); }
   button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
   button.primary:hover { filter: brightness(1.05); background: var(--brand); }
-  button.danger { color: var(--err); border-color: #f0c9c6; background: #fff7f6; }
+  button.danger { color: var(--err); border-color: rgba(248, 113, 113, .45); background: rgba(248, 113, 113, .1); }
 
   .status-bar {
     display: none; margin-bottom: 12px; padding: 9px 13px; border-radius: 9px;
@@ -87,7 +119,7 @@
   }
   .item.expanded { border-color: #b7a6ff; }
   .item-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; cursor: pointer; }
-  .word { font-size: 20px; font-weight: 700; color: #262b40; }
+  .word { font-size: 20px; font-weight: 700; color: var(--text); }
   .ipa { color: var(--muted); font-size: 13.5px; }
   .pos {
     font-size: 11.5px; font-weight: 600; text-transform: uppercase;
@@ -99,13 +131,13 @@
   }
   .box-badge.due { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
   .meaning { font-size: 16px; font-weight: 600; color: var(--brand); margin-top: 4px; }
-  .def { font-size: 13.5px; color: #3a3f55; margin-top: 4px; }
+  .def { font-size: 13.5px; color: var(--text); opacity: .88; margin-top: 4px; }
   .sentence {
-    margin-top: 8px; padding: 9px 11px; border-radius: 8px; background: #f4f5f8;
-    font-size: 13.5px; color: #2f354a;
+    margin-top: 8px; padding: 9px 11px; border-radius: 8px; background: var(--soft);
+    font-size: 13.5px; color: var(--text);
   }
-  .sentence mark { background: #ffe9a8; padding: 0 2px; border-radius: 3px; }
-  .sentence.bm-main { margin-top: 0; font-size: 15.5px; font-weight: 600; background: #f8f9fc; }
+  .sentence mark { background: #ffe9a8; color: #1f2330; padding: 0 2px; border-radius: 3px; }
+  .sentence.bm-main { margin-top: 0; font-size: 15.5px; font-weight: 600; background: var(--soft); }
   .sentence .vi { color: var(--muted); margin-top: 4px; font-weight: 500; }
   .meta {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -138,11 +170,11 @@
     position: absolute; top: 14px; right: 16px; font-size: 12px; font-weight: 600;
     color: var(--muted); background: #f3f4f8; padding: 3px 9px; border-radius: 999px;
   }
-  .fc-front-word { font-size: 32px; font-weight: 800; color: #1f2330; margin-bottom: 6px; }
+  .fc-front-word { font-size: 32px; font-weight: 800; color: var(--text); margin-bottom: 6px; }
   .fc-ipa { font-size: 16px; color: var(--muted); margin-bottom: 14px; }
   .fc-cloze {
-    font-size: 18px; line-height: 1.5; color: #2b3148; max-width: 680px;
-    background: #f6f7fb; padding: 12px 16px; border-radius: 10px;
+    font-size: 18px; line-height: 1.5; color: var(--text); max-width: 680px;
+    background: var(--soft); padding: 12px 16px; border-radius: 10px;
   }
   .fc-cloze .blank {
     display: inline-block; min-width: 80px; border-bottom: 2.5px solid var(--brand);
@@ -180,7 +212,7 @@
   }
   .modal-backdrop.open { display: flex; }
   .modal {
-    background: #fff; border-radius: 14px; width: min(520px, 100%); padding: 18px 20px;
+    background: var(--card); color: var(--text); border-radius: 14px; width: min(520px, 100%); padding: 18px 20px;
     box-shadow: 0 20px 50px rgba(0,0,0,.35); max-height: 90vh; overflow: auto;
   }
   .modal h3 { margin: 0 0 12px; font-size: 18px; }
@@ -349,6 +381,8 @@
   </div>
 </div>
 
+<script src="../lib/settings-schema.js"></script>
+<script src="../lib/i18n.js"></script>
 <script src="vocab.js"></script>
 </body>
 </html>

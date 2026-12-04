@@ -19,6 +19,15 @@
   };
   let toastTimer = 0;
   let savedWords = new Set();
+  let globalListenersBound = false;
+
+  function removeStaleHosts(tag) {
+    try {
+      for (const old of document.querySelectorAll(`[data-mini-ejoy-host="${tag}"]`)) {
+        if (old !== host && old.parentNode) old.parentNode.removeChild(old);
+      }
+    } catch (e) {}
+  }
 
   function mount() {
     const parent = document.fullscreenElement || document.body;
@@ -55,7 +64,13 @@
 
   function init(a) {
     adapter = a;
+    if (host) {
+      applySettings();
+      return;
+    }
+    removeStaleHosts("overlay");
     host = document.createElement("div");
+    host.setAttribute("data-mini-ejoy-host", "overlay");
     host.style.cssText =
       "all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;";
     shadow = host.attachShadow({ mode: "open" });
@@ -168,16 +183,36 @@
 
     applySettings();
 
-    document.addEventListener("fullscreenchange", () => {
-      if (host.parentNode) mount();
-    });
-    document.addEventListener("webkitfullscreenchange", () => {
-      if (host.parentNode) mount();
-    });
+    if (!globalListenersBound) {
+      globalListenersBound = true;
+      document.addEventListener("fullscreenchange", () => {
+        lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
+        if (host && host.parentNode) mount();
+        position();
+      });
+      document.addEventListener("webkitfullscreenchange", () => {
+        lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
+        if (host && host.parentNode) mount();
+        position();
+      });
+      if (window.addEventListener) {
+        window.addEventListener(
+          "resize",
+          () => {
+            lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
+            position();
+          },
+          { passive: true }
+        );
+      }
+    }
   }
 
   function drawEnglish(state) {
-    if (!state.enabled || !C.showEnglish) return false;
+    if (!state.enabled) return false;
+    if (!C.showEnglish) {
+      return !!(state.networkDegraded && adapter && adapter.showEnglish);
+    }
     return !!(adapter.showEnglish || C.hideNativeCaptions || C.wordLookup);
   }
 
@@ -335,7 +370,7 @@
     const margin = Math.round(Number(C.marginPx) || 0);
     const left = Math.round(a.x) + "px";
     const maxWidth = effectiveMax + "px";
-    const compact = !!a.compact;
+    const compact = !!(a.compact || window.innerWidth < 520);
     let top = "auto";
     let bottom = "auto";
 

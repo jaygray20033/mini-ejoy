@@ -22,6 +22,14 @@
   let pausedByHover = false;
   let resumeTimer = 0;
   let onToggleMain = null;
+  let controlsBound = false;
+
+  function resetHoverState() {
+    hoverSources.clear();
+    pausedByHover = false;
+    clearTimeout(resumeTimer);
+    resumeTimer = 0;
+  }
 
   const KEY_TO_COMMAND = {
     Comma: "prev-subtitle",
@@ -181,8 +189,10 @@
   }
 
   ME.playerControls = {
-    init({ onToggle }) {
-      onToggleMain = onToggle;
+    init({ onToggle } = {}) {
+      if (onToggle) onToggleMain = onToggle;
+      if (controlsBound) return;
+      controlsBound = true;
 
       window.addEventListener(
         "keydown",
@@ -217,5 +227,6 @@
     executeCommand,
     onHoverEnter,
     onHoverLeave,
+    resetHoverState,
   };
 })();

@@ -795,6 +795,13 @@
   }
 
   async function init() {
+    try {
+      const S = window.MiniEjoySettings;
+      const got = await chrome.storage.sync.get(S.STORAGE_KEY);
+      const st = S.normalize(got && got[S.STORAGE_KEY]);
+      if (window.MiniEjoyI18n) window.MiniEjoyI18n.applyTheme(st.theme);
+    } catch (e) {}
+
     if (location.hash === "#bookmarks") activeTab = "bookmarks";
     else if (location.hash === "#flashcard") activeTab = "flashcard";
 

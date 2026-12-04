@@ -30,6 +30,10 @@
 
   loadSettings().then((s) => {
     current = s;
+    if (window.MiniEjoyI18n) {
+      window.MiniEjoyI18n.applyTheme(s.theme);
+      window.MiniEjoyI18n.applyDomI18n(s.uiLang);
+    }
     $("showEnglish").checked = !!s.showEnglish;
     $("showVietnamese").checked = !!s.showVietnamese;
     $("autoPause").checked = !!s.autoPause;

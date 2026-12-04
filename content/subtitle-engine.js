@@ -31,6 +31,7 @@
     },
     shadowPaused: false,
     bookmarkedCurrent: false,
+    networkDegraded: false,
   };
 
   const life = {
@@ -62,6 +63,10 @@
   let shadowPausedKey = "";
   let lastActiveSentenceForShadow = "";
   let pendingJumpSec = parseHashJumpSec();
+  let lastRawCue = null;
+  let networkDegraded = false;
+  let lastOfflineToastAt = -Infinity;
+  let onlineListenerBound = false;
 
   function parseHashJumpSec() {
     const m = String(location.hash || "").match(/mini-ejoy-t=(\d+)/i);
@@ -138,6 +143,8 @@
 
   function nativeShouldHide() {
     if (!state.enabled) return false;
+    // Khi đang mất mạng / API lỗi mà người dùng tắt dòng EN, giữ lại phụ đề gốc để không mất hết chữ.
+    if (networkDegraded && !C.showEnglish) return false;
     if (adapter && adapter.canHideNative && !adapter.canHideNative()) return false;
     return !!(C.hideNativeCaptions || !C.showEnglish || C.wordLookup);
   }
@@ -169,7 +176,16 @@
     ME.translator.cancelPending();
     if (adapter && adapter.onReset) adapter.onReset(reason);
     if (liveMerger) liveMerger.reset();
+    // Khi đổi bài / gỡ video: đóng popup còn mở và xoá trạng thái hover-pause cũ để chống rò rỉ.
+    if (reason && reason !== "loadedmetadata") {
+      if (ME.wordPopup && ME.wordPopup.hide) ME.wordPopup.hide();
+      if (ME.aiModal && ME.aiModal.close) ME.aiModal.close();
+      if (ME.playerControls && ME.playerControls.resetHoverState) {
+        ME.playerControls.resetHoverState();
+      }
+    }
     clearLoop();
+    lastRawCue = null;
     state.currentText = "";
     state.sentenceText = "";
     state.viText = "";
@@ -716,8 +732,33 @@
 
     const translated = await ME.translator.request(sentenceText, context);
     if (token !== requestToken || state.sentenceText !== sentenceText) return;
+
+    if (!translated) {
+      // Mất mạng / mọi API dịch tạm lỗi -> giữ nguyên phụ đề tiếng Anh gốc, hiện thông báo nhỏ (giãn cách 60s).
+      networkDegraded = true;
+      state.networkDegraded = true;
+      state.viText = "";
+      applyNativeVisibility();
+      ME.overlay.render(state);
+      notifyListeners();
+      const nowMs = Date.now();
+      if (nowMs - lastOfflineToastAt >= 60000) {
+        lastOfflineToastAt = nowMs;
+        ME.overlay.toast(
+          "⚠️ Mất mạng hoặc dịch vụ dịch tạm lỗi — đang giữ phụ đề tiếng Anh gốc.",
+          4000
+        );
+      }
+      return;
+    }
+
+    if (networkDegraded) {
+      networkDegraded = false;
+      state.networkDegraded = false;
+      applyNativeVisibility();
+    }
     translatedSentence = sentenceText;
-    state.viText = translated || "(không dịch được)";
+    state.viText = translated;
     recordSeenSentence(sentenceText, state.viText);
     ME.overlay.render(state);
     notifyListeners();
@@ -856,7 +897,8 @@
       if (adapter.prepare) adapter.prepare();
     }
 
-    const video = adapter.findVideo();
+    let video = adapter.findVideo();
+    if (video && video.isConnected === false) video = null;
     if (video !== state.video) {
       bindVideo(video);
       reset(video ? "video-added" : "video-removed");
@@ -885,7 +927,11 @@
     }
 
     const raw = state.enabled ? adapter.getText(state) : "";
-    const text = raw ? ME.util.normalizeCue(raw) : "";
+    let text = state.currentText;
+    if (raw !== lastRawCue) {
+      lastRawCue = raw;
+      text = raw ? ME.util.normalizeCue(raw) : "";
+    }
     if (liveMerger && state.video) {
       liveMerger.touch(state.video.currentTime, state.currentText);
     }
@@ -981,6 +1027,19 @@
     if (!glossaryBound && ME.translator && ME.translator.subscribeGlossaryChange) {
       glossaryBound = true;
       ME.translator.subscribeGlossaryChange(retranslateCurrent);
+    }
+    if (!onlineListenerBound && window.addEventListener) {
+      onlineListenerBound = true;
+      window.addEventListener("online", () => {
+        if (networkDegraded) {
+          networkDegraded = false;
+          state.networkDegraded = false;
+          lastOfflineToastAt = -Infinity;
+          applyNativeVisibility();
+          ME.overlay.toast("✓ Đã kết nối mạng trở lại — tiếp tục dịch phụ đề.", 2500);
+          retranslateCurrent();
+        }
+      });
     }
     loadBookmarkIds();
     applyNativeVisibility();

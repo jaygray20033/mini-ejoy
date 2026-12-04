@@ -1,36 +1,62 @@
-// Adapter Udemy. Udemy KHÔNG dùng video.textTracks mà tự vẽ chữ phụ đề bằng DOM.
-// Nếu Udemy đổi giao diện làm mất phụ đề, chỉ cần sửa SELECTOR dưới đây.
+// Adapter Udemy & Udemy Business.
+// - Hỗ trợ cả *.udemy.com lẫn *.udemybusiness.com.
+// - Ưu tiên đọc DOM phụ đề của player Udemy (gồm cả biến thể class trên Udemy Business);
+//   nếu khoá doanh nghiệp dùng thẻ <track> chuẩn HTML5 thì tự động rơi về đọc textTracks.
 (() => {
   const ME = window.MiniEjoy;
-  const { findVideo } = ME.util;
-  const SELECTOR = '[data-purpose="captions-cue-text"]';
+  const { findVideo, pickEnglishTrack, activeTrackCues, allTrackCues } = ME.util;
+
+  const SELECTORS = {
+    cuePrimary: '[data-purpose="captions-cue-text"]',
+    cueFallbacks:
+      '[data-purpose="captions-cue-text"], [class*="captions-display--captions-cue-text"], .vjs-text-track-display .vjs-text-track-cue',
+  };
+
+  function findDomCueElements() {
+    const primary = document.querySelectorAll(SELECTORS.cuePrimary);
+    if (primary && primary.length) return [...primary];
+    return [...document.querySelectorAll(SELECTORS.cueFallbacks)];
+  }
 
   ME.sites.udemy = {
     id: "udemy",
-    showEnglish: false, // Udemy đã tự hiện chữ Anh; mình chỉ thêm chữ Việt phía trên
+    showEnglish: false, // Udemy đã tự hiện chữ Anh; bật "Ẩn phụ đề gốc" / "Tra từ" thì overlay tự vẽ cả EN + VI
     captionHint:
-      "Hãy bật phụ đề tiếng Anh (CC) trong player để Mini Ejoy hiển thị bản dịch.",
-    match: (host) => /(^|\.)udemy\.com$/i.test(host),
+      "Hãy bật phụ đề tiếng Anh (CC) trong player Udemy để Mini Ejoy hiển thị bản dịch.",
+    match: (host) => /(^|\.)(udemy|udemybusiness)\.com$/i.test(host),
 
     findVideo,
 
-    getText() {
-      // innerText giữ khoảng trắng giữa các dòng tốt hơn textContent.
-      return [...document.querySelectorAll(SELECTOR)]
-        .map((e) => (e.innerText || e.textContent || "").trim())
-        .filter(Boolean)
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim();
+    getText(state) {
+      if (state && !state.enabled) return "";
+      const els = findDomCueElements();
+      if (els.length) {
+        return els
+          .map((e) => (e.innerText || e.textContent || "").trim())
+          .filter(Boolean)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      // Dự phòng cho một số bài Udemy Business nhúng video có textTracks thay vì DOM cue.
+      const v = findVideo();
+      const track = v ? pickEnglishTrack(v) : null;
+      if (track && track.mode === "showing") {
+        return activeTrackCues(track).join(" ");
+      }
+      return "";
     },
 
-    // Udemy không có danh sách cue đầy đủ -> không prefetch được.
     getCues() {
-      return [];
+      const v = findVideo();
+      const track = v ? pickEnglishTrack(v) : null;
+      return track ? allTrackCues(track) : [];
     },
 
     anchor() {
-      const el = document.querySelector(SELECTOR);
+      const els = findDomCueElements();
+      const el = els[0] || null;
       if (el) {
         const r = el.getBoundingClientRect();
         if (r.width || r.height) return { x: r.left + r.width / 2, y: r.top - 6 };

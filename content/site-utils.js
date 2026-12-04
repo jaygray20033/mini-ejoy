@@ -6,6 +6,10 @@
   function cleanCue(text) {
     const raw = String(text || "");
     if (!raw) return "";
+    // Fast-path: đa số cue DOM không có thẻ HTML hay thực thể '&' -> bỏ qua DOMParser để nhẹ main thread.
+    if (!/[<&]/.test(raw)) {
+      return raw.replace(/\s+/g, " ").trim();
+    }
     try {
       const doc = new DOMParser().parseFromString(raw.replace(/<br\s*\/?>/gi, " "), "text/html");
       return (doc.body.textContent || "").replace(/\s+/g, " ").trim();
@@ -110,7 +114,7 @@
     let lectureTitle = "";
     let courseScope = host;
 
-    if (/(^|\.)udemy\.com$/.test(host)) {
+    if (/(^|\.)(udemy|udemybusiness)\.com$/.test(host)) {
       const m = pathname.match(/\/course\/([^/?#]+)/i);
       courseScope = m ? `udemy:${m[1].toLowerCase()}` : "udemy";
       courseTitle =

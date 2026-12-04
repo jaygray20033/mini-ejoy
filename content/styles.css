@@ -1,9 +1,10 @@
 /* CSS chèn vào trang (ngoài Shadow DOM). */
 
-/* Ẩn phụ đề gốc của Udemy / YouTube khi người dùng bật "Ẩn phụ đề gốc"
-   hoặc tắt dòng tiếng Anh. Dùng opacity (không dùng display:none) để
+/* Ẩn phụ đề gốc của Udemy / Udemy Business / YouTube khi người dùng bật "Ẩn phụ đề gốc",
+   bật "Tra từ" hoặc tắt dòng tiếng Anh. Dùng opacity (không dùng display:none) để
    DOM phụ đề vẫn được trang cập nhật -> engine vẫn đọc được chữ để dịch. */
 html.mini-ejoy-hide-native [data-purpose="captions-cue-text"],
+html.mini-ejoy-hide-native [class*="captions-display--captions-cue-text"],
 html.mini-ejoy-hide-native #ytp-caption-window-container,
 html.mini-ejoy-hide-native .ytp-caption-window-container {
   opacity: 0 !important;
