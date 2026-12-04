@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Mini Ejoy (Udemy + Coursera)",
+  "name": "Mini Ejoy (Udemy + Coursera + YouTube)",
   "version": "0.5.0",
-  "description": "Phụ đề song ngữ Anh - Việt cho Udemy và Coursera (dùng cá nhân).",
+  "description": "Phụ đề song ngữ Anh - Việt cho Udemy, Coursera và YouTube (dùng cá nhân).",
   "permissions": ["storage"],
   "host_permissions": [
     "https://*.udemy.com/*",
     "https://*.coursera.org/*",
+    "https://www.youtube.com/*",
     "https://translate.googleapis.com/*",
     "https://api.mymemory.translated.net/*",
     "https://api.dictionaryapi.dev/*",
@@ -15,7 +16,11 @@
   "background": { "service_worker": "background/service-worker.js", "type": "module" },
   "content_scripts": [
     {
-      "matches": ["https://*.udemy.com/*", "https://*.coursera.org/*"],
+      "matches": [
+        "https://*.udemy.com/*",
+        "https://*.coursera.org/*",
+        "https://www.youtube.com/*"
+      ],
       "js": [
         "lib/settings-schema.js",
         "content/config.js",
@@ -25,6 +30,7 @@
         "content/settings.js",
         "content/sites/udemy.js",
         "content/sites/coursera.js",
+        "content/sites/youtube.js",
         "content/overlay.js",
         "content/translator.js",
         "content/subtitle-engine.js",

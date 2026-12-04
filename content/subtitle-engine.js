@@ -27,18 +27,24 @@
   // hoặc họ tắt dòng tiếng Anh (để không còn chữ Anh nào bị trùng).
   // Khi tắt hẳn Mini Ejoy thì trả phụ đề gốc lại như cũ.
   function nativeShouldHide() {
-    return !!(state.enabled && (C.hideNativeCaptions || !C.showEnglish));
+    if (!state.enabled) return false;
+    if (adapter && adapter.canHideNative && !adapter.canHideNative()) return false;
+    return !!(C.hideNativeCaptions || !C.showEnglish || C.wordLookup);
   }
 
   function applyNativeVisibility() {
     const root = document.documentElement;
     if (!root) return;
-    root.classList.toggle("mini-ejoy-hide-native", nativeShouldHide());
+    const hide = nativeShouldHide();
+    if (root.classList.contains("mini-ejoy-hide-native") !== hide) {
+      root.classList.toggle("mini-ejoy-hide-native", hide);
+    }
   }
 
   function reset(reason) {
     requestToken++;
     ME.translator.cancelPending();
+    if (adapter && adapter.onReset) adapter.onReset(reason);
     state.currentText = "";
     state.viText = "";
     life.captionEverSeen = false;
@@ -55,9 +61,10 @@
 
   function unbindVideo() {
     if (!videoHandlers) return;
-    const { video, onMeta, onEmptied } = videoHandlers;
+    const { video, onMeta, onEmptied, onSeeking } = videoHandlers;
     video.removeEventListener("loadedmetadata", onMeta);
     video.removeEventListener("emptied", onEmptied);
+    video.removeEventListener("seeking", onSeeking);
     videoHandlers = null;
   }
 
@@ -69,9 +76,13 @@
 
     const onMeta = () => reset("loadedmetadata");
     const onEmptied = () => reset("emptied");
+    const onSeeking = () => {
+      if (adapter && adapter.onSeek) adapter.onSeek();
+    };
     video.addEventListener("loadedmetadata", onMeta);
     video.addEventListener("emptied", onEmptied);
-    videoHandlers = { video, onMeta, onEmptied };
+    video.addEventListener("seeking", onSeeking);
+    videoHandlers = { video, onMeta, onEmptied, onSeeking };
     ME.log("gắn video:", video.currentSrc || video.src || "(chưa có src)");
   }
 
@@ -93,7 +104,9 @@
       return;
     }
 
-    state.viText = "…";
+    if (!state.viText || !(adapter && adapter.keepViWhileLoading)) {
+      state.viText = "…";
+    }
     ME.overlay.render(state);
 
     const translated = await ME.translator.request(text);
@@ -154,6 +167,10 @@
 
   function maybeCaptionHint(now, text) {
     if (!state.enabled || !state.video) return;
+    if (adapter && adapter.shouldSkipHint && adapter.shouldSkipHint()) {
+      life.playStartedAt = 0;
+      return;
+    }
     if (text) {
       life.captionEverSeen = true;
       life.playStartedAt = 0;
@@ -200,6 +217,7 @@
       }
     }
 
+    applyNativeVisibility();
     const raw = state.enabled ? adapter.getText(state) : "";
     const text = raw ? ME.util.normalizeCue(raw) : "";
     if (text !== state.currentText) onNewText(text);
@@ -214,6 +232,7 @@
     state.enabled = !state.enabled;
     requestToken++;
     ME.translator.cancelPending();
+    if (adapter.onReset) adapter.onReset("toggle");
     if (adapter.onToggle) adapter.onToggle(state.enabled);
     state.currentText = "";
     state.viText = "";
@@ -264,6 +283,15 @@
     bindVideo(adapter.findVideo());
     lastVideoKey = ME.util.videoKey(state.video);
     if (adapter.prepare) adapter.prepare();
+    if (adapter.bindNavigation) {
+      adapter.bindNavigation((reason) => {
+        lastUrl = location.href;
+        bindVideo(adapter.findVideo());
+        lastVideoKey = ME.util.videoKey(state.video);
+        reset(reason || "spa-navigate");
+        if (adapter.prepare) adapter.prepare();
+      });
+    }
     ME.log("engine start:", adapter.id);
     if (!running) {
       running = true;

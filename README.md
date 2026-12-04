@@ -1,6 +1,6 @@
 # Mini Ejoy
 
-Extension Chrome (dùng cá nhân) hiển thị **phụ đề song ngữ Anh–Việt** trên Udemy và Coursera.
+Extension Chrome (dùng cá nhân) hiển thị **phụ đề song ngữ Anh–Việt** trên Udemy, Coursera và YouTube.
 
 ## Cài đặt
 
@@ -16,6 +16,7 @@ Extension Chrome (dùng cá nhân) hiển thị **phụ đề song ngữ Anh–V
 - **Alt + T**: bật/tắt phụ đề của extension (khi tắt, phụ đề gốc của trang hiện lại).
 - Udemy: mặc định extension thêm dòng tiếng Việt (vàng) phía trên phụ đề tiếng Anh có sẵn của Udemy.
 - Coursera: extension tự vẽ cả dòng Anh (trắng) và Việt (vàng) ở đáy video.
+- YouTube: đọc phụ đề tiếng Anh (`lang="en"`), chờ chữ ổn định (~350 ms) và ghép dòng cuộn của phụ đề tự động trước khi dịch; tự bỏ qua quảng cáo, livestream và Shorts; hỗ trợ theater mode, fullscreen và mini-player.
 - Sau ~12 giây video chạy mà chưa thấy phụ đề, extension hiện nhắc bật CC.
 - Hoạt động cả khi fullscreen (overlay tự chuyển vào phần tử fullscreen).
 
@@ -59,6 +60,7 @@ content/
   site-utils.js                 # helper dùng chung (chuẩn hoá cue, tìm video, chọn track)
   sites/udemy.js                # adapter Udemy (đọc phụ đề bằng DOM)
   sites/coursera.js             # adapter Coursera (textTracks + VTT fallback)
+  sites/youtube.js              # adapter YouTube (DOM segment/line + debounce + câu cuộn)
   subtitle-engine.js            # vòng đời video/SPA, lấy cue, nhắc CC
   translator.js                 # hàng đợi dịch + prefetch
   overlay.js                    # overlay Shadow DOM, 2 dòng EN/VI, toast
@@ -79,6 +81,6 @@ vocab/ icons/
 
 ## Trạng thái
 
-Đã xong **Phase 0–3 (code)**: khung MV3, lấy phụ đề Udemy/Coursera, dịch + cache lâu dài, overlay song ngữ 2 dòng bật/tắt riêng, ẩn phụ đề gốc, tuỳ chỉnh giao diện, trang Cài đặt, xử lý SPA/fullscreen, dịch trước cue, nhắc bật CC.
+Đã xong **Phase 0–3 + mục 4D (YouTube)**: khung MV3, lấy phụ đề Udemy/Coursera/YouTube, dịch + cache lâu dài, overlay song ngữ 2 dòng bật/tắt riêng, ẩn phụ đề gốc, tuỳ chỉnh giao diện, trang Cài đặt, xử lý SPA/fullscreen/mini-player, dịch trước cue, nhắc bật CC.
 
 Đang chờ test thật trên Udemy/Coursera. Phase 3 đã được kiểm thử tự động 18/18 trên trang giả lập Edge (dịch thật). Kế hoạch đầy đủ: `docs/todo.md`.

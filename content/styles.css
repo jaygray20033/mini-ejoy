@@ -1,9 +1,11 @@
 /* CSS chèn vào trang (ngoài Shadow DOM). */
 
-/* Ẩn phụ đề gốc của Udemy khi người dùng bật "Ẩn phụ đề gốc"
+/* Ẩn phụ đề gốc của Udemy / YouTube khi người dùng bật "Ẩn phụ đề gốc"
    hoặc tắt dòng tiếng Anh. Dùng opacity (không dùng display:none) để
-   Udemy vẫn đọc được innerText -> engine vẫn lấy được câu để dịch. */
-html.mini-ejoy-hide-native [data-purpose="captions-cue-text"] {
+   DOM phụ đề vẫn được trang cập nhật -> engine vẫn đọc được chữ để dịch. */
+html.mini-ejoy-hide-native [data-purpose="captions-cue-text"],
+html.mini-ejoy-hide-native #ytp-caption-window-container,
+html.mini-ejoy-hide-native .ytp-caption-window-container {
   opacity: 0 !important;
   pointer-events: none !important;
 }

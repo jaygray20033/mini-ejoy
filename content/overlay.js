@@ -1,12 +1,13 @@
 // Vẽ khung phụ đề (Shadow DOM để CSS của trang không ảnh hưởng).
 // - Hai dòng EN/VI bật/tắt độc lập.
 // - Màu, cỡ chữ, độ đậm, nền mờ, độ rộng, vị trí trên/dưới lấy từ ME.settings.
+// - Khi bật tra từ, dòng EN được bọc <span class="word"> để hover/click.
 // - Chỉ ghi DOM khi nội dung/vị trí thật sự đổi -> không chớp, không layout thrashing.
 (() => {
   const ME = window.MiniEjoy;
   const C = ME.config;
   let host, box, enEl, viEl, toastEl, adapter;
-  let lastPos = { left: "", top: "", bottom: "" };
+  let lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
   let lastRender = { en: null, vi: null, showEn: null, showVi: null, visible: null };
   let toastTimer = 0;
 
@@ -41,7 +42,9 @@
     st.setProperty("--me-bg-alpha", String(s.bgOpacity == null ? 0.78 : s.bgOpacity));
     st.setProperty("--me-max-width", px(s.maxWidth, 1100));
     // Đổi cỡ/vị trí -> cần đặt lại vị trí ở lần vẽ kế tiếp.
-    lastPos = { left: "", top: "", bottom: "" };
+    lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
+    // Bật/tắt tra từ -> vẽ lại dòng EN (có/không bọc <span class="word">).
+    lastRender.en = null;
   }
 
   function init(a) {
@@ -53,14 +56,23 @@
     shadow.innerHTML = `
       <style>
         .box{position:fixed;display:none;left:50%;transform:translateX(-50%);
+          width:max-content;box-sizing:border-box;
           max-width:min(90vw,var(--me-max-width,1100px));padding:6px 14px;border-radius:6px;
           background:rgba(0,0,0,var(--me-bg-alpha,.78));text-align:center;
           font-family:system-ui,Arial,sans-serif;text-shadow:0 1px 2px #000;
           transition:opacity .12s ease;will-change:left,top,bottom;}
+        .box.compact{padding:4px 9px;border-radius:5px;}
+        .box.compact .en{font-size:max(12px,calc(var(--me-en-size,20px) * .68));}
+        .box.compact .vi{font-size:max(13px,calc(var(--me-vi-size,22px) * .68));}
         .en{display:none;color:var(--me-en-color,#fff);font-size:var(--me-en-size,20px);
-          font-weight:var(--me-en-weight,500);line-height:1.35;margin-bottom:2px}
+          font-weight:var(--me-en-weight,500);line-height:1.35;margin-bottom:2px;
+          pointer-events:none}
+        .en ::selection{background:rgba(106,76,255,.55);color:#fff}
+        .word{pointer-events:auto;cursor:help;border-radius:3px;
+          transition:background .12s ease}
+        .word:hover{background:rgba(255,226,122,.28)}
         .vi{display:none;color:var(--me-vi-color,#ffe27a);font-size:var(--me-vi-size,22px);
-          font-weight:var(--me-vi-weight,600);line-height:1.35}
+          font-weight:var(--me-vi-weight,600);line-height:1.35;pointer-events:none}
         .toast{position:fixed;display:none;left:50%;top:14%;transform:translateX(-50%);
           max-width:min(80vw,640px);padding:9px 16px;border-radius:8px;
           background:rgba(17,17,17,.92);color:#fff;font:500 15px/1.4 system-ui,Arial,sans-serif;
@@ -89,9 +101,15 @@
 
   // Udemy tự vẽ chữ Anh, trừ khi ta ẩn nó đi thì overlay phải tự vẽ EN.
   // Coursera adapter.showEnglish = true vì chữ Anh do chính overlay vẽ.
+  // Bật tra từ cũng cần overlay vẽ EN để bọc được từng từ.
   function drawEnglish(state) {
     if (!state.enabled || !C.showEnglish) return false;
-    return !!(adapter.showEnglish || C.hideNativeCaptions);
+    return !!(adapter.showEnglish || C.hideNativeCaptions || C.wordLookup);
+  }
+
+  // Udemy đang bị ẩn phụ đề gốc -> neo theo đáy câu gốc thay vì mép trên.
+  function nativeHidden() {
+    return !adapter.showEnglish && !!(C.wordLookup || C.hideNativeCaptions || !C.showEnglish);
   }
 
   function render(state) {
@@ -103,7 +121,11 @@
     const visible = !!(state.enabled && (enText || viText));
 
     if (lastRender.en !== enText) {
-      enEl.textContent = enText;
+      if (C.wordLookup && ME.words && ME.words.tokenize) {
+        enEl.replaceChildren(ME.words.tokenize(enText));
+      } else {
+        enEl.textContent = enText;
+      }
       lastRender.en = enText;
     }
     if (lastRender.vi !== viText) {
@@ -124,7 +146,7 @@
     }
 
     if (visible) ensureMounted();
-    else lastPos = { left: "", top: "", bottom: "" };
+    else lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
   }
 
   function position() {
@@ -132,8 +154,17 @@
     const a = adapter.anchor();
     if (!a) return;
 
+    const s = settings();
+    const configuredMax = Math.round(Number(s.maxWidth) || 1100);
+    const edgeDist = Math.min(a.x, window.innerWidth - a.x);
+    const viewportSafeMax = Math.max(160, Math.floor(edgeDist * 2 - 16));
+    const adapterMax = a.maxWidth ? Math.round(a.maxWidth) : Infinity;
+    const effectiveMax = Math.min(configuredMax, viewportSafeMax, adapterMax);
+
     const margin = Math.round(Number(C.marginPx) || 0);
     const left = Math.round(a.x) + "px";
+    const maxWidth = effectiveMax + "px";
+    const compact = !!a.compact;
     let top = "auto";
     let bottom = "auto";
 
@@ -147,11 +178,21 @@
     }
 
     // Chỉ ghi style khi vị trí đổi -> giảm layout thrashing mỗi frame.
-    if (left === lastPos.left && top === lastPos.top && bottom === lastPos.bottom) return;
-    lastPos = { left, top, bottom };
+    if (
+      left === lastPos.left &&
+      top === lastPos.top &&
+      bottom === lastPos.bottom &&
+      maxWidth === lastPos.maxWidth &&
+      compact === lastPos.compact
+    ) {
+      return;
+    }
+    lastPos = { left, top, bottom, maxWidth, compact };
     box.style.left = left;
     box.style.top = top;
     box.style.bottom = bottom;
+    box.style.maxWidth = maxWidth;
+    box.classList.toggle("compact", compact);
   }
 
   function toast(text, ms = 6000) {
