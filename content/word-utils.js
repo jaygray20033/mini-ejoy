@@ -41,7 +41,16 @@
       .replace(/[^\p{L}\p{N}]+$/u, "");
   }
 
-  function tokenize(text) {
+  function isSavedWord(rawWord, savedSet) {
+    if (!savedSet || !savedSet.size) return false;
+    const clean = cleanWord(rawWord).toLowerCase();
+    if (!clean) return false;
+    if (savedSet.has(clean)) return true;
+    const base = lemma(clean);
+    return !!(base && savedSet.has(base));
+  }
+
+  function tokenize(text, savedSet) {
     const value = String(text || "");
     const frag = document.createDocumentFragment();
     WORD_RE.lastIndex = 0;
@@ -50,7 +59,7 @@
     while ((m = WORD_RE.exec(value))) {
       if (m.index > last) frag.appendChild(document.createTextNode(value.slice(last, m.index)));
       const span = document.createElement("span");
-      span.className = "word";
+      span.className = isSavedWord(m[0], savedSet) ? "word saved" : "word";
       span.dataset.word = m[0];
       span.textContent = m[0];
       frag.appendChild(span);
@@ -100,5 +109,5 @@
     return out;
   }
 
-  ME.words = { tokenize, cleanWord, lemma, lemmaCandidates, WORD_RE };
+  ME.words = { tokenize, cleanWord, lemma, lemmaCandidates, isSavedWord, WORD_RE };
 })();

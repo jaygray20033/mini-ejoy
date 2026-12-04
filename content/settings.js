@@ -12,9 +12,15 @@
 
   function applyToConfig() {
     ME.config.translateEngine = current.translateEngine;
+    ME.config.geminiModel = current.geminiModel;
     ME.config.showEnglish = current.showEnglish;
     ME.config.showVietnamese = current.showVietnamese;
     ME.config.hideNativeCaptions = current.hideNativeCaptions;
+    ME.config.mergeSubtitles = current.mergeSubtitles;
+    ME.config.protectProperNouns = current.protectProperNouns;
+    ME.config.wordLookup = current.wordLookup;
+    ME.config.autoPause = current.autoPause;
+    ME.config.autoResume = current.autoResume;
     ME.config.position = current.position;
     ME.config.marginPx = current.marginPx;
     ME.config.viFontSize = current.viFontSize + "px";

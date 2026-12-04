@@ -1,8 +1,10 @@
-// Popup tra từ kiểu Ejoy:
+// Popup tra từ kiểu Ejoy (Phase 4 + nút Glossary từ Phase 3B):
 // - Hover từ ~220 ms, click từ, hoặc bôi đen cụm từ trong dòng EN.
 // - Card nằm trong Shadow DOM riêng (host pointer-events:none, card auto).
 // - Từ điển qua service worker (Free Dictionary API); nghĩa/cụm/câu qua ME.translator.
-// - Định vị fixed, kẹp trong viewport, gắn vào element fullscreen khi cần.
+// - Nút ⭐ Lưu từ vào IndexedDB (qua service worker) + đánh dấu màu từ đã lưu ngay trên phụ đề.
+// - Nút 🚫 "Đừng dịch từ này" thêm nhanh vào Glossary và dịch lại câu phụ đề đang phát tức thì.
+// - Phối hợp Auto-pause/Auto-resume với ME.playerControls; kẹp trong viewport, hỗ trợ fullscreen.
 (() => {
   const ME = window.MiniEjoy;
   const C = ME.config;
@@ -12,6 +14,7 @@
   const LOOKUP_TIMEOUT_MS = 9000;
   const VIEWPORT_MARGIN = 8;
   const GAP = 8;
+  const GLOSSARY_KEY = "miniEjoyGlossaryV1";
 
   const POS_VI = {
     noun: "danh từ",
@@ -35,6 +38,8 @@
   let wordEl = null;
   let ipaEl = null;
   let speakBtn = null;
+  let saveBtn = null;
+  let keepBtn = null;
   let lemmaEl = null;
   let viEl = null;
   let contextEl = null;
@@ -54,6 +59,59 @@
   let bindTries = 0;
   let suppressClickUntil = 0;
   let audioEl = null;
+
+  const savedSet = new Set();
+  const keptSet = new Set();
+
+  function sendMsg(payload, timeoutMs = 8000) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      };
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      try {
+        chrome.runtime.sendMessage(payload, (res) => {
+          if (chrome.runtime.lastError) return finish(null);
+          finish(res || null);
+        });
+      } catch (e) {
+        finish(null);
+      }
+    });
+  }
+
+  async function syncSavedWords() {
+    const res = await sendMsg({ type: "vocab-keys" });
+    if (!res || !res.ok || !Array.isArray(res.keys)) return;
+    savedSet.clear();
+    res.keys.forEach((k) => savedSet.add(String(k || "").toLowerCase()));
+    if (ME.overlay && ME.overlay.setSavedWords) {
+      ME.overlay.setSavedWords([...savedSet]);
+    }
+    if (shown) renderActionButtons();
+  }
+
+  function applyGlossaryEntries(entries) {
+    keptSet.clear();
+    if (!Array.isArray(entries)) return;
+    for (const e of entries) {
+      if (e && e.mode === "keep" && e.source) {
+        keptSet.add(String(e.source).trim().toLowerCase());
+      }
+    }
+    if (shown) renderActionButtons();
+  }
+
+  async function syncGlossary() {
+    const res = await sendMsg({ type: "glossary-get" });
+    if (res && res.ok && Array.isArray(res.entries)) {
+      applyGlossaryEntries(res.entries);
+    }
+  }
 
   function mount() {
     const parent = document.fullscreenElement || document.body;
@@ -105,7 +163,6 @@
     return l && l !== raw ? l : "";
   }
 
-  // Đánh dấu từ/cụm trong câu EN mà không dùng innerHTML (tránh chèn HTML lạ).
   function highlight(text, needleText) {
     const frag = document.createDocumentFragment();
     const source = String(text || "");
@@ -140,26 +197,9 @@
     return frag;
   }
 
-  function lookup(word) {
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(value);
-      };
-      const timer = setTimeout(() => finish(null), LOOKUP_TIMEOUT_MS);
-      try {
-        chrome.runtime.sendMessage({ type: "lookup", word }, (res) => {
-          if (chrome.runtime.lastError) return finish(null);
-          if (res && res.ok) return finish(res.data || null);
-          finish(null);
-        });
-      } catch (e) {
-        finish(null);
-      }
-    });
+  async function lookup(word) {
+    const res = await sendMsg({ type: "lookup", word }, LOOKUP_TIMEOUT_MS);
+    return res && res.ok ? res.data || null : null;
   }
 
   async function lookupWithFallback(word) {
@@ -217,6 +257,137 @@
     speak(text);
   }
 
+  function isCurrentSaved() {
+    if (!current || !current.text) return false;
+    const k = current.text.trim().toLowerCase();
+    return savedSet.has(k);
+  }
+
+  function isCurrentKept() {
+    if (!current || !current.text) return false;
+    return keptSet.has(current.text.trim().toLowerCase());
+  }
+
+  function firstDefinitionInfo(data) {
+    if (!data || !Array.isArray(data.meanings)) return { pos: "", def: "", eg: "" };
+    for (const m of data.meanings) {
+      if (!m || !Array.isArray(m.defs)) continue;
+      for (const d of m.defs) {
+        if (d && d.definition) {
+          return { pos: m.pos || "", def: d.definition, eg: d.example || "" };
+        }
+      }
+    }
+    return { pos: "", def: "", eg: "" };
+  }
+
+  async function toggleSaveCurrent() {
+    if (!current || !current.text) return;
+    const key = current.text.trim().toLowerCase();
+    const already = savedSet.has(key);
+
+    if (already) {
+      const res = await sendMsg({ type: "vocab-remove", word: current.text });
+      if (res && res.ok) {
+        savedSet.clear();
+        (res.keys || []).forEach((k) => savedSet.add(String(k).toLowerCase()));
+        if (ME.overlay && ME.overlay.setSavedWords) ME.overlay.setSavedWords([...savedSet]);
+        renderActionButtons();
+        showBriefStatus("Đã xoá khỏi sổ từ vựng.");
+      }
+      return;
+    }
+
+    const defInfo = firstDefinitionInfo(current.data);
+    const meaning = (current.kind === "word" ? current.vi : current.phraseVi) || "";
+    const pageCtx = ME.util.getPageContext ? ME.util.getPageContext() : {};
+    const video = ME.engine && ME.engine.state ? ME.engine.state.video : null;
+    const base =
+      current.kind === "word"
+        ? baseForm(current.text, current.data) || ME.words.lemma(current.text)
+        : "";
+    const sentenceVi =
+      current.ctxVi || (ME.engine && ME.engine.state && ME.engine.state.viText) || "";
+
+    const item = {
+      word: current.text,
+      lemma: base,
+      ipa: current.kind === "word" ? formatIpa(current.data && current.data.phonetic) : "",
+      pos: defInfo.pos,
+      audio: current.audio || "",
+      meaning_vi: meaning,
+      definition_en: defInfo.def,
+      example_en: defInfo.eg,
+      sentence_en: current.sentence || "",
+      sentence_vi: sentenceVi === "…" ? "" : sentenceVi,
+      courseUrl: location.href,
+      courseTitle: pageCtx.courseTitle || "",
+      lectureTitle: pageCtx.lectureTitle || "",
+      timestamp: video ? Math.round(Number(video.currentTime) || 0) : 0,
+      createdAt: Date.now(),
+    };
+
+    const res = await sendMsg({ type: "vocab-save", item });
+    if (res && res.ok) {
+      savedSet.add(key);
+      if (base) savedSet.add(base.toLowerCase());
+      if (ME.overlay && ME.overlay.setSavedWords) ME.overlay.setSavedWords([...savedSet]);
+      renderActionButtons();
+      showBriefStatus("⭐ Đã lưu vào sổ từ vựng!");
+    } else {
+      showBriefStatus("Không lưu được từ vựng.");
+    }
+  }
+
+  async function toggleKeepCurrent() {
+    if (!current || !current.text) return;
+    const term = current.text.trim();
+    const key = term.toLowerCase();
+    const already = keptSet.has(key);
+
+    if (already) {
+      const res = await sendMsg({ type: "glossary-remove", source: term, scope: "" });
+      if (res && res.ok) {
+        applyGlossaryEntries(res.entries);
+        if (ME.translator && ME.translator.invalidateCache) ME.translator.invalidateCache();
+        if (ME.engine && ME.engine.retranslateCurrent) ME.engine.retranslateCurrent();
+        showBriefStatus(`Đã cho phép dịch lại "${term}".`);
+      }
+      return;
+    }
+
+    const res = await sendMsg({
+      type: "glossary-upsert",
+      entry: { source: term, target: "", mode: "keep", scope: "" },
+    });
+    if (res && res.ok) {
+      applyGlossaryEntries(res.entries);
+      if (ME.translator && ME.translator.invalidateCache) ME.translator.invalidateCache();
+      if (ME.engine && ME.engine.retranslateCurrent) ME.engine.retranslateCurrent();
+      showBriefStatus(`✓ Sẽ giữ nguyên "${term}" không dịch.`);
+    } else {
+      showBriefStatus("Không cập nhật được Glossary.");
+    }
+  }
+
+  function showBriefStatus(msg) {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    statusEl.style.display = msg ? "block" : "none";
+  }
+
+  function renderActionButtons() {
+    if (!saveBtn || !keepBtn || !current) return;
+    const saved = isCurrentSaved();
+    saveBtn.textContent = saved ? "★ Đã lưu" : "⭐ Lưu từ";
+    saveBtn.classList.toggle("active", saved);
+
+    const kept = isCurrentKept();
+    const label = current.kind === "phrase" ? "🚫 Đừng dịch cụm này" : "🚫 Đừng dịch từ này";
+    keepBtn.textContent = kept ? "✓ Đang giữ nguyên" : label;
+    keepBtn.classList.toggle("active-keep", kept);
+  }
+
   function position() {
     if (!shown || !card) return;
     const r = anchorEl && anchorEl.isConnected ? anchorEl.getBoundingClientRect() : anchorRect;
@@ -224,8 +395,8 @@
 
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const cw = card.offsetWidth || 320;
-    const ch = card.offsetHeight || 200;
+    const cw = card.offsetWidth || 340;
+    const ch = card.offsetHeight || 220;
 
     let left = r.left + r.width / 2 - cw / 2;
     left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - cw - VIEWPORT_MARGIN));
@@ -329,6 +500,7 @@
     viEl.textContent = meaning || "";
     viEl.style.display = meaning ? "block" : "none";
 
+    renderActionButtons();
     renderContext(c);
     renderDefinitions(c);
     renderStatus(c);
@@ -343,6 +515,9 @@
     mount();
     card.style.display = "block";
     card.style.visibility = "hidden";
+    if (ME.playerControls && ME.playerControls.onHoverEnter) {
+      ME.playerControls.onHoverEnter("popup");
+    }
   }
 
   function hide() {
@@ -350,6 +525,7 @@
     clearTimeout(hideTimer);
     hoverTimer = 0;
     hideTimer = 0;
+    const wasShown = shown;
     shown = false;
     token++;
     current = null;
@@ -360,6 +536,9 @@
     if (card) {
       card.style.display = "none";
       card.style.visibility = "hidden";
+    }
+    if (wasShown && ME.playerControls && ME.playerControls.onHoverLeave) {
+      ME.playerControls.onHoverLeave("popup");
     }
   }
 
@@ -391,6 +570,13 @@
       current.pendingCtx = false;
       render();
     }
+  }
+
+  function currentFullSentence() {
+    if (ME.overlay && ME.overlay.getSentenceText) {
+      return ME.overlay.getSentenceText();
+    }
+    return (ME.overlay && ME.overlay.getEnglishText && ME.overlay.getEnglishText()) || "";
   }
 
   function showWord(raw, rect, sentence, source, el) {
@@ -469,7 +655,7 @@
       showWord(
         word.dataset.word || word.textContent,
         word.getBoundingClientRect(),
-        ME.overlay.getEnglishText(),
+        currentFullSentence(),
         "hover",
         word
       );
@@ -484,11 +670,22 @@
     if (shown && current && current.source === "hover") scheduleHide();
   }
 
+  function readOverlaySelection() {
+    const overlayRoot = ME.overlay && ME.overlay.getShadowRoot && ME.overlay.getShadowRoot();
+    if (overlayRoot && typeof overlayRoot.getSelection === "function") {
+      const s = overlayRoot.getSelection();
+      if (s && !s.isCollapsed && s.rangeCount) return s;
+    }
+    const ws = window.getSelection ? window.getSelection() : null;
+    if (ws && !ws.isCollapsed && ws.rangeCount) return ws;
+    return null;
+  }
+
   function onOverlayClick(e) {
     if (!C.wordLookup) return;
     if (Date.now() < suppressClickUntil) return;
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+    const sel = readOverlaySelection();
+    if (sel && sel.toString().trim()) return;
     const word = closestWord(e);
     if (!word) return;
     e.preventDefault();
@@ -496,7 +693,7 @@
     showWord(
       word.dataset.word || word.textContent,
       word.getBoundingClientRect(),
-      ME.overlay.getEnglishText(),
+      currentFullSentence(),
       "click",
       word
     );
@@ -507,13 +704,15 @@
     const path = e.composedPath ? e.composedPath() : [];
     if (path.includes(host)) return;
 
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    const sel = readOverlaySelection();
+    if (!sel) return;
 
     const enEl = ME.overlay.getEnglishElement && ME.overlay.getEnglishElement();
     if (!enEl) return;
     const range = sel.getRangeAt(0);
-    if (!enEl.contains(range.commonAncestorContainer)) return;
+    if (!enEl.contains(range.commonAncestorContainer) && range.commonAncestorContainer !== enEl) {
+      return;
+    }
 
     const text = sel.toString().replace(/\s+/g, " ").trim();
     if (!text || !/\p{L}/u.test(text)) return;
@@ -521,9 +720,8 @@
     const rect = range.getBoundingClientRect();
     if (!rect || (!rect.width && !rect.height)) return;
 
-    // Chặn click mở popup từ ngay sau khi bôi đen.
     suppressClickUntil = Date.now() + 400;
-    const sentence = ME.overlay.getEnglishText();
+    const sentence = currentFullSentence();
     setTimeout(() => {
       if (!C.wordLookup) return;
       if (isSingleWord(text)) showWord(text, rect, sentence, "selection", null);
@@ -535,7 +733,6 @@
     if (!shown) return;
     const path = e.composedPath ? e.composedPath() : [];
     if (path.includes(host)) return;
-    // Click sang một từ khác: để handler click mở popup mới, không nháy.
     const onWord = path.some((el) => el && el.classList && el.classList.contains("word"));
     if (onWord) return;
     hide();
@@ -555,13 +752,18 @@
       (el) =>
         el &&
         el.classList &&
-        (el.classList.contains("speak") || el.classList.contains("close"))
+        (el.classList.contains("speak") ||
+          el.classList.contains("close") ||
+          el.classList.contains("save-btn") ||
+          el.classList.contains("keep-btn"))
     );
     if (!btn) return;
     e.preventDefault();
     e.stopPropagation();
     if (btn.classList.contains("close")) hide();
-    else playCurrent();
+    else if (btn.classList.contains("speak")) playCurrent();
+    else if (btn.classList.contains("save-btn")) toggleSaveCurrent();
+    else if (btn.classList.contains("keep-btn")) toggleKeepCurrent();
   }
 
   function onViewportChange() {
@@ -597,14 +799,14 @@
     shadow.innerHTML = `
       <style>
         .card{position:fixed;left:0;top:0;display:none;pointer-events:auto;
-          width:min(340px,calc(100vw - 16px));max-height:min(62vh,460px);overflow:auto;
+          width:min(360px,calc(100vw - 16px));max-height:min(66vh,480px);overflow:auto;
           padding:14px 16px 12px;border-radius:12px;background:#fff;color:#1f2330;
           border:1px solid #e7e8ee;box-shadow:0 12px 40px rgba(0,0,0,.35);
           font:14px/1.45 system-ui,"Segoe UI",Arial,sans-serif;text-align:left;
           text-shadow:none;letter-spacing:normal;}
         .head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding-right:22px;}
-        .word{font-size:22px;font-weight:700;letter-spacing:-.2px;color:#2a2f45;word-break:break-word;}
-        .ipa{color:#6b7280;font-size:14px;}
+        .word{font-size:21px;font-weight:700;letter-spacing:-.2px;color:#2a2f45;word-break:break-word;}
+        .ipa{color:#6b7280;font-size:13.5px;}
         .speak{margin-left:auto;flex-shrink:0;border:0;border-radius:8px;background:#efeaff;
           color:#5a3df0;cursor:pointer;font-size:15px;line-height:1;padding:6px 8px;}
         .speak:hover{background:#e4dcff;}
@@ -612,7 +814,14 @@
           cursor:pointer;font-size:20px;line-height:1;padding:2px 6px;border-radius:6px;}
         .close:hover{background:#f1f2f7;color:#3a3f55;}
         .lemma{color:#6b7280;font-size:12.5px;margin-top:2px;}
-        .vi{font-size:17px;font-weight:600;color:#6a4cff;margin:8px 0 0;word-break:break-word;}
+        .vi{font-size:17px;font-weight:600;color:#6a4cff;margin:7px 0 0;word-break:break-word;}
+        .toolbar{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;}
+        .act-btn{border:1px solid #e2e4ec;border-radius:7px;background:#f8f9fc;color:#2e344d;
+          cursor:pointer;font:600 12px/1.2 system-ui,"Segoe UI",Arial,sans-serif;padding:6px 9px;
+          transition:background .12s,border-color .12s,color .12s;}
+        .act-btn:hover{background:#eef0f7;}
+        .act-btn.active{background:#ecfdf3;border-color:#86efac;color:#15803d;}
+        .act-btn.active-keep{background:#fff7ed;border-color:#fdba74;color:#c2410c;}
         .context{margin:9px 0 0;padding:8px 10px;border-radius:8px;background:#f4f5f8;
           font-size:13px;color:#3a3f55;word-break:break-word;}
         .context mark{background:#ffe9a8;color:inherit;padding:0 2px;border-radius:3px;}
@@ -637,6 +846,10 @@
         </div>
         <div class="lemma"></div>
         <div class="vi"></div>
+        <div class="toolbar">
+          <button class="act-btn save-btn" type="button">⭐ Lưu từ</button>
+          <button class="act-btn keep-btn" type="button" title="Thêm vào Glossary giữ nguyên không dịch">🚫 Đừng dịch từ này</button>
+        </div>
         <div class="context"></div>
         <div class="defs"></div>
         <div class="status"></div>
@@ -646,6 +859,8 @@
     wordEl = shadow.querySelector(".word");
     ipaEl = shadow.querySelector(".ipa");
     speakBtn = shadow.querySelector(".speak");
+    saveBtn = shadow.querySelector(".save-btn");
+    keepBtn = shadow.querySelector(".keep-btn");
     lemmaEl = shadow.querySelector(".lemma");
     viEl = shadow.querySelector(".vi");
     contextEl = shadow.querySelector(".context");
@@ -653,7 +868,12 @@
     statusEl = shadow.querySelector(".status");
 
     shadow.addEventListener("click", onShadowClick);
-    card.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+    card.addEventListener("mouseenter", () => {
+      clearTimeout(hideTimer);
+      if (ME.playerControls && ME.playerControls.onHoverEnter) {
+        ME.playerControls.onHoverEnter("popup");
+      }
+    });
     card.addEventListener("mouseleave", () => {
       if (shown && current && current.source === "hover") scheduleHide();
     });
@@ -666,7 +886,21 @@
     window.addEventListener("resize", onViewportChange, { passive: true });
     window.addEventListener("scroll", onViewportChange, true);
 
+    try {
+      if (chrome && chrome.storage && chrome.storage.onChanged) {
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === "local" && changes[GLOSSARY_KEY]) {
+            applyGlossaryEntries(changes[GLOSSARY_KEY].newValue || []);
+          }
+        });
+      }
+    } catch (e) {
+      /* bỏ qua */
+    }
+
     bindOverlay();
+    syncSavedWords();
+    syncGlossary();
     ME.log("word popup ready:", adapter && adapter.id);
   }
 
@@ -675,5 +909,6 @@
     hide,
     reposition: position,
     isOpen: () => shown,
+    refreshSaved: syncSavedWords,
   };
 })();

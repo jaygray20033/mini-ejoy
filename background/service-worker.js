@@ -1,7 +1,26 @@
-// Chạy nền: nhận yêu cầu từ trang (dịch, tra từ, fetch VTT), gọi API, trả kết quả.
-import { translate } from "../lib/translate.js";
+// Chạy nền: nhận yêu cầu từ trang & Options (dịch đơn/lô, Gemini key, Glossary, từ điển, sổ từ IndexedDB, fetch VTT).
+import {
+  translate,
+  translateBatch,
+  getGeminiKeyStatus,
+  setGeminiSecret,
+  testGeminiConnection,
+} from "../lib/translate.js";
+import {
+  getGlossary,
+  saveGlossary,
+  upsertGlossaryEntry,
+  removeGlossaryEntry,
+} from "../lib/glossary.js";
 import { lookup } from "../lib/dictionary.js";
 import { cacheClear, cacheStats } from "../lib/translate-cache.js";
+import {
+  vocabSave,
+  vocabRemove,
+  vocabList,
+  vocabKeys,
+  vocabClear,
+} from "../lib/vocab-db.js";
 
 async function fetchText(url) {
   if (!/^https?:\/\//i.test(url)) throw new Error("URL không hợp lệ");
@@ -24,12 +43,63 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           from: msg.from || "en",
           to: msg.to || "vi",
           engine: msg.engine || "auto",
+          geminiModel: msg.geminiModel,
+          protectProperNouns: !!msg.protectProperNouns,
+          context: msg.context || {},
         });
         return { ok: true, ...result };
       }
-      case "lookup": // dùng cho popup tra từ (Phase 4)
+      case "translate-batch": {
+        const result = await translateBatch(msg.texts, {
+          from: msg.from || "en",
+          to: msg.to || "vi",
+          engine: msg.engine || "auto",
+          geminiModel: msg.geminiModel,
+          protectProperNouns: !!msg.protectProperNouns,
+          context: msg.context || {},
+        });
+        return { ok: true, ...result };
+      }
+      case "gemini-key-status":
+        return { ok: true, ...(await getGeminiKeyStatus()) };
+      case "gemini-save-key":
+        return { ok: true, ...(await setGeminiSecret(msg.apiKey)) };
+      case "gemini-test-key":
+        return await testGeminiConnection({ apiKey: msg.apiKey, model: msg.model });
+
+      case "glossary-get":
+        return { ok: true, entries: await getGlossary() };
+      case "glossary-save":
+        return { ok: true, entries: await saveGlossary(msg.entries) };
+      case "glossary-upsert":
+        return { ok: true, entries: await upsertGlossaryEntry(msg.entry) };
+      case "glossary-remove":
+        return {
+          ok: true,
+          entries: await removeGlossaryEntry({
+            id: msg.id,
+            source: msg.source,
+            scope: msg.scope,
+          }),
+        };
+
+      case "lookup":
         return { ok: true, data: await lookup(msg.word) };
-      case "fetch-vtt": // dự phòng 4B: tải file phụ đề (tránh CORS)
+
+      case "vocab-save":
+        return { ok: true, item: await vocabSave(msg.item) };
+      case "vocab-remove":
+        await vocabRemove(msg.word || msg.id);
+        return { ok: true, ...(await vocabKeys()) };
+      case "vocab-list":
+        return { ok: true, items: await vocabList() };
+      case "vocab-keys":
+        return { ok: true, ...(await vocabKeys()) };
+      case "vocab-clear":
+        await vocabClear();
+        return { ok: true };
+
+      case "fetch-vtt":
         return { ok: true, text: await fetchText(msg.url) };
       case "cache-stats":
         return { ok: true, ...(await cacheStats()) };
@@ -44,6 +114,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   };
   run()
     .then(sendResponse)
-    .catch((e) => sendResponse({ ok: false, error: String(e) }));
-  return true; // giữ kênh mở để trả lời bất đồng bộ
+    .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+  return true;
 });

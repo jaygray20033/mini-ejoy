@@ -1,8 +1,100 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><title>Sổ từ vựng</title>
-<style>body{font:15px system-ui,Arial,sans-serif;max-width:800px;margin:24px auto;color:#222}</style>
-</head><body>
-<h2>Sổ từ vựng</h2>
-<p>TODO (Phase 7): bảng từ đã lưu, tìm kiếm, ôn flashcard, xuất Anki/CSV.</p>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini Ejoy - Sổ từ vựng</title>
+<style>
+  :root {
+    --brand: #6a4cff;
+    --text: #1f2330;
+    --muted: #6b7280;
+    --line: #e7e8ee;
+    --bg: #f4f5f8;
+    --card: #ffffff;
+    --err: #c0342b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, "Segoe UI", Arial, sans-serif;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .toolbar {
+    display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;
+    background: var(--card); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+  }
+  input[type="search"], select {
+    font: inherit; font-size: 14px; padding: 8px 11px; border-radius: 8px;
+    border: 1px solid var(--line); background: #fff; color: var(--text);
+  }
+  input[type="search"] { flex: 1; min-width: 220px; }
+  button {
+    font: 600 13.5px/1 system-ui, "Segoe UI", Arial, sans-serif; cursor: pointer;
+    border-radius: 8px; padding: 9px 13px; border: 1px solid var(--line); background: #fff; color: var(--text);
+  }
+  button:hover { background: #f7f7fb; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.danger { color: var(--err); border-color: #f0c9c6; background: #fff7f6; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .item {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 16px; box-shadow: 0 4px 14px rgba(24, 28, 48, .04);
+  }
+  .item-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .word { font-size: 20px; font-weight: 700; color: #262b40; }
+  .ipa { color: var(--muted); font-size: 13.5px; }
+  .pos {
+    font-size: 11.5px; font-weight: 600; text-transform: uppercase;
+    color: var(--brand); background: #efeaff; border-radius: 5px; padding: 2px 6px;
+  }
+  .meaning { font-size: 16px; font-weight: 600; color: var(--brand); margin-top: 4px; }
+  .def { font-size: 13.5px; color: #3a3f55; margin-top: 4px; }
+  .sentence {
+    margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #f4f5f8;
+    font-size: 13.5px; color: #2f354a;
+  }
+  .sentence .vi { color: var(--muted); margin-top: 3px; }
+  .meta {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 8px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap;
+  }
+  .meta a { color: var(--brand); text-decoration: none; font-weight: 600; }
+  .meta a:hover { text-decoration: underline; }
+  .item-actions { margin-left: auto; display: flex; gap: 6px; }
+  .sm-btn { padding: 5px 9px; font-size: 12.5px; }
+  .empty {
+    background: var(--card); border: 1px dashed #cfd3e0; border-radius: 12px;
+    padding: 36px 20px; text-align: center; color: var(--muted);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>📚 Sổ từ vựng Mini Ejoy</h1>
+      <p class="sub">Đã lưu <b id="totalCount">0</b> mục từ Udemy, Coursera và YouTube.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" id="exportAnki" class="primary">Xuất Anki (.tsv)</button>
+      <button type="button" id="exportCsv">Xuất CSV</button>
+      <button type="button" id="openOptions">⚙️ Cài đặt</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <input type="search" id="searchInput" placeholder="Tìm theo từ, nghĩa tiếng Việt, câu ví dụ hoặc tên bài học…">
+    <select id="courseFilter">
+      <option value="">Tất cả khoá học / nguồn</option>
+    </select>
+  </div>
+
+  <div id="vocabList" class="list"></div>
+</div>
 <script src="vocab.js"></script>
-</body></html>
+</body>
+</html>

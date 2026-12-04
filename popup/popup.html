@@ -2,19 +2,25 @@
 <html lang="vi"><head><meta charset="utf-8"><title>Mini Ejoy</title>
 <style>
   body{font:14px system-ui,"Segoe UI",Arial,sans-serif;width:280px;margin:14px;color:#222}
-  h3{margin:0 0 6px;font-size:17px}
+  h3{margin:0 0 4px;font-size:17px}
+  .ver{color:#6b7280;font-size:12.5px;margin:0 0 10px}
   p{margin:8px 0}
   small{color:#666;line-height:1.4;display:block}
-  button{width:100%;margin-top:12px;padding:9px 12px;border:0;border-radius:8px;
-    background:#6a4cff;color:#fff;font:600 14px system-ui,Arial,sans-serif;cursor:pointer}
-  button:hover{filter:brightness(1.05)}
-  kbd{background:#f0f1f6;border-radius:4px;padding:1px 5px;font-size:12px}
+  .btns{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+  button{width:100%;padding:9px 12px;border:1px solid #e2e4ec;border-radius:8px;
+    background:#f7f8fc;color:#1f2330;font:600 13.5px system-ui,Arial,sans-serif;cursor:pointer}
+  button.primary{background:#6a4cff;border-color:#6a4cff;color:#fff}
+  button:hover{filter:brightness(.98)}
+  button.primary:hover{filter:brightness(1.06)}
 </style>
 </head><body>
 <h3>Mini Ejoy</h3>
-<p>Phiên bản <span id="ver"></span></p>
+<p class="ver">Phiên bản <span id="ver"></span> · Đã lưu <b id="vocabCount">0</b> từ</p>
 <p><b>Alt + T</b> bật/tắt phụ đề khi đang xem video.</p>
-<small>Chỉnh cỡ chữ, màu, vị trí, ẩn phụ đề gốc và engine dịch trong Cài đặt.</small>
-<button id="openOptions" type="button">Mở cài đặt</button>
+<small>Rê/click từ tiếng Anh trên phụ đề để tra nghĩa, nghe phát âm, lưu từ hoặc chặn dịch tên riêng.</small>
+<div class="btns">
+  <button id="openVocab" type="button">📚 Mở Sổ từ vựng</button>
+  <button id="openOptions" class="primary" type="button">⚙️ Mở cài đặt &amp; Gemini / Glossary</button>
+</div>
 <script src="popup.js"></script>
 </body></html>

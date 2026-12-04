@@ -412,6 +412,7 @@
     id: "youtube",
     showEnglish: false, // YouTube đã có phụ đề Anh gốc; bật "Ẩn phụ đề gốc" thì overlay tự vẽ cả EN + VI
     keepViWhileLoading: true, // Giữ câu dịch cũ trong lúc chờ câu mới để phụ đề tự động không chớp "…"
+    handlesOwnMerge: true, // YouTube đã tự ghép các dòng cuộn thành câu hoàn chỉnh
     captionHint:
       "Hãy bật phụ đề tiếng Anh (CC) trong player YouTube để Mini Ejoy hiển thị bản dịch.",
     match: (host) => /(^|\.)youtube\.com$/i.test(host),

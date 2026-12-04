@@ -1,25 +1,70 @@
 // Hàng đợi dịch phía content script.
 // - Gộp các câu trùng nhau (đang chờ thì không gửi lại)
 // - Giới hạn số request đồng thời để không bị API chặn
-// - Có timeout để phụ đề không bị treo ở "…" mãi
-// - Cache trong trang theo (text, from, to, engine); cache lâu dài ở service worker
+// - Hỗ trợ dịch theo lô (translate-batch) cho prefetch 8–12 câu & Gemini có ngữ cảnh
+// - Tự vô hiệu hoá cache trong trang khi người dùng cập nhật Glossary hoặc đổi engine/model
 (() => {
   const ME = window.MiniEjoy;
   const MAX_CONCURRENT = 2;
-  const TIMEOUT_MS = 12000;
+  const TIMEOUT_MS = 16000;
+  const BATCH_TIMEOUT_MS = 22000;
+  const GLOSSARY_KEY = "miniEjoyGlossaryV1";
 
   const pending = new Map(); // cacheKey -> Promise<string|null>
   const queue = [];
+  const glossaryListeners = new Set();
   let active = 0;
+  let batchInFlight = false;
+  let glossaryRev = 0;
+
+  // Khi người dùng thêm/xoá thuật ngữ trong Options hoặc bấm "Đừng dịch từ này" trên popup,
+  // tăng glossaryRev để bỏ qua cache trang cũ và báo engine dịch lại câu đang hiện.
+  try {
+    if (chrome && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes[GLOSSARY_KEY]) {
+          invalidateCache();
+          for (const fn of glossaryListeners) {
+            try {
+              fn();
+            } catch (e) {
+              /* bỏ qua */
+            }
+          }
+        }
+      });
+    }
+  } catch (e) {
+    /* bỏ qua */
+  }
+
+  function currentPayloadOptions(context) {
+    return {
+      from: "en",
+      to: ME.config.targetLang || "vi",
+      engine: ME.config.translateEngine || "auto",
+      geminiModel: ME.config.geminiModel || "gemini-2.5-flash",
+      protectProperNouns: !!ME.config.protectProperNouns,
+      context: context || (ME.util && ME.util.getPageContext ? ME.util.getPageContext() : {}),
+    };
+  }
 
   function cacheKey(text) {
     const from = "en";
     const to = ME.config.targetLang || "vi";
     const engine = ME.config.translateEngine || "auto";
-    return `${from}|${to}|${engine}|${text}`;
+    const model = engine === "gemini" || engine === "auto" ? ME.config.geminiModel || "" : "";
+    const pn = ME.config.protectProperNouns ? "1" : "0";
+    return `${from}|${to}|${engine}|${model}|${pn}|g${glossaryRev}|${text}`;
   }
 
-  function send(text, key) {
+  function invalidateCache() {
+    glossaryRev++;
+    if (ME.cache && ME.cache.clear) ME.cache.clear();
+  }
+
+  function sendSingle(text, key, context) {
+    const opts = currentPayloadOptions(context);
     return new Promise((resolve) => {
       let settled = false;
       const finish = (value) => {
@@ -35,14 +80,11 @@
           {
             type: "translate",
             text,
-            from: "en",
-            to: ME.config.targetLang || "vi",
-            engine: ME.config.translateEngine || "auto",
+            ...opts,
           },
           (res) => {
             if (chrome.runtime.lastError) return finish(null);
             if (res && res.ok && typeof res.text === "string") {
-              // Dùng key lúc gửi (engine/ngôn ngữ có thể đã đổi trong lúc chờ).
               ME.cache.set(key, res.text);
               return finish(res.text);
             }
@@ -59,7 +101,7 @@
     while (active < MAX_CONCURRENT && queue.length) {
       const job = queue.shift();
       active++;
-      send(job.text, job.key).then((result) => {
+      sendSingle(job.text, job.key, job.context).then((result) => {
         active--;
         pending.delete(job.key);
         job.resolve(result);
@@ -73,7 +115,7 @@
     return value ? ME.cache.get(cacheKey(value)) : undefined;
   }
 
-  function request(text) {
+  function request(text, context) {
     const value = String(text || "").trim();
     if (!value) return Promise.resolve("");
     const key = cacheKey(value);
@@ -82,27 +124,87 @@
     if (pending.has(key)) return pending.get(key);
 
     const promise = new Promise((resolve) => {
-      queue.push({ text: value, key, resolve });
+      queue.push({ text: value, key, context, resolve });
       pump();
     });
     pending.set(key, promise);
     return promise;
   }
 
-  function prefetch(texts) {
-    if (!Array.isArray(texts)) return;
-    // Tránh dồn hàng đợi vô hạn khi video bị tua liên tục.
-    if (pending.size > 30) return;
-    for (const text of texts) {
-      const value = String(text || "").trim();
-      if (!value) continue;
-      const key = cacheKey(value);
-      if (pending.has(key) || ME.cache.get(key)) continue;
-      request(value);
+  // Dịch trước theo lô (8–12 câu một lần qua service worker translate-batch).
+  // Với Gemini: chỉ tốn 1 request cho cả lô câu sắp phát, có đầy đủ ngữ cảnh khoá/bài.
+  function prefetchBatch(texts, context) {
+    if (!Array.isArray(texts) || !texts.length) return Promise.resolve();
+    if (batchInFlight || pending.size > 30) return Promise.resolve();
+
+    const unique = [];
+    const keys = [];
+    for (const raw of texts) {
+      const val = String(raw || "").trim();
+      if (!val) continue;
+      const k = cacheKey(val);
+      if (ME.cache.get(k) || pending.has(k) || keys.includes(k)) continue;
+      unique.push(val);
+      keys.push(k);
+      if (unique.length >= 12) break;
     }
+
+    if (!unique.length) return Promise.resolve();
+
+    const opts = currentPayloadOptions(context);
+    batchInFlight = true;
+
+    let resolvers = [];
+    unique.forEach((val, idx) => {
+      const p = new Promise((resolve) => {
+        resolvers[idx] = resolve;
+      });
+      pending.set(keys[idx], p);
+    });
+
+    return new Promise((done) => {
+      let settled = false;
+      const finishAll = (items) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        batchInFlight = false;
+        for (let i = 0; i < unique.length; i++) {
+          const item = items && items[i];
+          const tr = item && typeof item.translated === "string" && item.translated ? item.translated : null;
+          if (tr) ME.cache.set(keys[i], tr);
+          pending.delete(keys[i]);
+          resolvers[i](tr);
+        }
+        done();
+      };
+
+      const timer = setTimeout(() => finishAll(null), BATCH_TIMEOUT_MS);
+
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "translate-batch",
+            texts: unique,
+            ...opts,
+          },
+          (res) => {
+            if (chrome.runtime.lastError || !res || !res.ok || !Array.isArray(res.items)) {
+              return finishAll(null);
+            }
+            finishAll(res.items);
+          }
+        );
+      } catch (e) {
+        finishAll(null);
+      }
+    });
   }
 
-  // Khi đổi bài: bỏ các câu còn trong hàng đợi, trả null cho ai đang chờ.
+  function prefetch(texts, context) {
+    return prefetchBatch(texts, context);
+  }
+
   function cancelPending() {
     const jobs = queue.splice(0);
     jobs.forEach((job) => {
@@ -111,5 +213,18 @@
     });
   }
 
-  ME.translator = { peek, request, prefetch, cancelPending };
+  function subscribeGlossaryChange(fn) {
+    glossaryListeners.add(fn);
+    return () => glossaryListeners.delete(fn);
+  }
+
+  ME.translator = {
+    peek,
+    request,
+    prefetch,
+    prefetchBatch,
+    cancelPending,
+    invalidateCache,
+    subscribeGlossaryChange,
+  };
 })();

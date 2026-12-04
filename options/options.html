@@ -22,8 +22,8 @@
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.45 system-ui, "Segoe UI", Arial, sans-serif;
   }
-  .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 64px; }
-  header { margin-bottom: 18px; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
   h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.2px; }
   h2 { margin: 0 0 6px; font-size: 16px; }
   .sub { margin: 0; color: var(--muted); font-size: 13.5px; }
@@ -37,23 +37,24 @@
     padding: 11px 0; border-top: 1px solid var(--line);
   }
   .row:first-of-type { border-top: 0; }
-  .row .label { min-width: 150px; }
+  .row .label { min-width: 150px; flex: 1; }
   .row .label b { display: block; font-weight: 600; font-size: 14px; }
   .row .label small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-  .control { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .control { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
   .control output {
     min-width: 58px; text-align: right; font-variant-numeric: tabular-nums;
     color: var(--muted); font-size: 13px;
   }
-  input[type="range"] { width: 230px; accent-color: var(--brand); }
+  input[type="range"] { width: 220px; accent-color: var(--brand); }
   input[type="color"] {
     width: 44px; height: 30px; padding: 2px; border: 1px solid var(--line);
     border-radius: 8px; background: #fff; cursor: pointer;
   }
-  select, input[type="number"] {
-    font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
-    background: #fff; color: var(--text); min-width: 150px;
+  select, input[type="number"], input[type="text"], input[type="password"] {
+    font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: var(--text);
   }
+  select { min-width: 170px; }
   input[type="checkbox"] {
     appearance: none; width: 46px; height: 26px; border-radius: 999px;
     background: #d7d9e2; position: relative; cursor: pointer; transition: background .15s;
@@ -68,10 +69,11 @@
   input[type="checkbox"]:checked::after { transform: translateX(20px); }
   button {
     font: 600 13.5px/1 system-ui, "Segoe UI", Arial, sans-serif; cursor: pointer;
-    border-radius: 9px; padding: 10px 14px; border: 1px solid var(--line);
+    border-radius: 9px; padding: 9px 13px; border: 1px solid var(--line);
     background: #fff; color: var(--text);
   }
   button:hover { background: #f7f7fb; }
+  button:disabled { opacity: .6; cursor: default; }
   button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
   button.primary:hover { filter: brightness(1.05); background: var(--brand); }
   button.danger { color: var(--err); border-color: #f0c9c6; background: #fff7f6; }
@@ -85,16 +87,16 @@
 
   .preview { padding: 0; overflow: hidden; }
   .preview .scene {
-    position: relative; height: 230px;
+    position: relative; height: 220px;
     background:
       radial-gradient(120% 90% at 15% 10%, rgba(106,76,255,.28), transparent 60%),
       linear-gradient(135deg, #232840, #101321 60%, #1c1630);
     overflow: hidden;
   }
   .preview .slide {
-    position: absolute; inset: 26px 34px 44px;
+    position: absolute; inset: 24px 34px 44px;
     background: rgba(255,255,255,.94); border-radius: 10px;
-    padding: 18px 22px; color: #2a2f45;
+    padding: 16px 22px; color: #2a2f45;
   }
   .preview .slide b { display: block; font-size: 17px; margin-bottom: 8px; }
   .preview .slide span { display: block; height: 8px; border-radius: 4px; background: #e4e6ef; margin: 7px 0; }
@@ -123,14 +125,58 @@
     margin: 8px 0 0; padding: 10px 12px; border-radius: 9px;
     background: #fbf8ea; border: 1px solid #f0e6bd; color: #6a5a17; font-size: 13px;
   }
+  .hint.privacy {
+    background: #f3f4f8; border-color: #dfe2ec; color: #4b5268;
+  }
+  .test-out {
+    margin-top: 8px; font-size: 13px; padding: 8px 11px; border-radius: 8px; display: none;
+  }
+  .test-out.ok { display: block; background: #ecfdf3; border: 1px solid #a7f3d0; color: #0f6838; }
+  .test-out.err { display: block; background: #fff5f5; border: 1px solid #fecaca; color: #b91c1c; }
+
+  .glossary-form {
+    display: grid; grid-template-columns: 1.3fr 1fr 1.2fr 1fr auto; gap: 8px;
+    margin-top: 10px; align-items: center;
+  }
+  @media (max-width: 760px) {
+    .glossary-form { grid-template-columns: 1fr 1fr; }
+  }
+  .glossary-list {
+    margin-top: 12px; max-height: 280px; overflow: auto;
+    border: 1px solid var(--line); border-radius: 10px; background: #fafbfe;
+  }
+  .g-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 12px; border-top: 1px solid var(--line); font-size: 13.5px;
+  }
+  .g-item:first-child { border-top: 0; }
+  .g-badge {
+    display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 6px;
+    border-radius: 5px; margin-right: 6px;
+  }
+  .g-badge.keep { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+  .g-badge.map { background: #efeaff; color: #5a3df0; border: 1px solid #d8ceff; }
+  .g-scope {
+    font-size: 11.5px; color: var(--muted); background: #eef0f6; padding: 1px 6px;
+    border-radius: 4px; margin-left: 6px;
+  }
+  .g-del {
+    padding: 4px 8px; font-size: 12px; border-radius: 6px; color: var(--muted);
+  }
+  .g-del:hover { color: var(--err); border-color: #f0c9c6; background: #fff7f6; }
   code { background: #f0f1f6; padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>Mini Ejoy</h1>
-    <p class="sub">Phụ đề song ngữ Anh – Việt cho Udemy, Coursera và YouTube · Phiên bản <span id="ver">…</span></p>
+    <div>
+      <h1>Mini Ejoy</h1>
+      <p class="sub">Phụ đề song ngữ, dịch ngữ cảnh &amp; tra từ cho Udemy, Coursera và YouTube · Phiên bản <span id="ver">…</span></p>
+    </div>
+    <div class="actions">
+      <button type="button" id="openVocab">📚 Mở Sổ từ vựng</button>
+    </div>
   </header>
 
   <section class="card preview" aria-label="Xem trước phụ đề">
@@ -140,26 +186,120 @@
         <span class="w80"></span><span></span><span class="w65"></span>
       </div>
       <div class="sub-box" id="previewBox" data-position="bottom">
-        <span class="sub-en" id="previewEn">This is an example subtitle line.</span>
-        <span class="sub-vi" id="previewVi">Đây là một dòng phụ đề ví dụ.</span>
+        <span class="sub-en" id="previewEn">In South Africa, we eat bunny chow while learning Docker.</span>
+        <span class="sub-vi" id="previewVi">Ở Nam Phi, chúng tôi ăn bunny chow trong lúc học Docker.</span>
       </div>
     </div>
   </section>
 
   <section class="card">
-    <h2>Phụ đề</h2>
+    <h2>Phụ đề &amp; Tra từ</h2>
     <label class="row">
       <span class="label"><b>Hiện dòng tiếng Anh</b><small>Dòng gốc (EN) trong khung phụ đề.</small></span>
       <span class="control"><input type="checkbox" id="showEnglish"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Hiện dòng tiếng Việt</b><small>Bản dịch tiếng Việt (EN → VI).</small></span>
+      <span class="label"><b>Hiện dòng tiếng Việt</b><small>Bản dịch tiếng Việt của câu hoàn chỉnh đang phát.</small></span>
       <span class="control"><input type="checkbox" id="showVietnamese"></span>
     </label>
     <label class="row">
-      <span class="label"><b>Ẩn phụ đề gốc của trang</b><small>Tránh chữ Anh bị trùng trên Udemy/YouTube. Tắt dòng EN cũng tự ẩn phụ đề gốc.</small></span>
+      <span class="label"><b>Ẩn phụ đề gốc của trang</b><small>Tránh chữ Anh bị trùng trên Udemy/YouTube. Bật tra từ hoặc tắt dòng EN cũng tự ẩn phụ đề gốc.</small></span>
       <span class="control"><input type="checkbox" id="hideNativeCaptions"></span>
     </label>
+    <label class="row">
+      <span class="label"><b>Tra từ khi rê/click chuột (kiểu Ejoy)</b><small>Bọc từng từ tiếng Anh để hover/click/bôi đen xem nghĩa, phiên âm IPA, phát âm và lưu từ.</small></span>
+      <span class="control"><input type="checkbox" id="wordLookup"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Tự tạm dừng video khi tra từ (Auto-pause)</b><small>Tạm dừng khi di chuột vào phụ đề tiếng Anh hoặc khi đang mở popup tra từ.</small></span>
+      <span class="control"><input type="checkbox" id="autoPause"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Tự phát tiếp khi rời chuột</b><small>Tự phát lại video khi đóng popup và đưa chuột ra ngoài phụ đề (chỉ khi trước đó do Auto-pause dừng).</small></span>
+      <span class="control"><input type="checkbox" id="autoResume"></span>
+    </label>
+  </section>
+
+  <section class="card">
+    <h2>Dịch chuẩn hơn &amp; Gemini AI</h2>
+    <label class="row">
+      <span class="label"><b>Gộp cue bị cắt đôi thành câu hoàn chỉnh</b><small>Gom các cue liền kề theo dấu câu/khoảng nghỉ trước khi dịch; dòng EN vẫn hiện đúng cue gốc.</small></span>
+      <span class="control"><input type="checkbox" id="mergeSubtitles"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Tự giữ nguyên từ viết hoa giữa câu</b><small>Bảo vệ tên người, địa danh viết hoa giữa câu không bị dịch nghĩa đen.</small></span>
+      <span class="control"><input type="checkbox" id="protectProperNouns"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Engine dịch</b><small>Tự động: dùng Gemini nếu đã nhập key, hết quota/lỗi tự chuyển Google → MyMemory.</small></span>
+      <span class="control">
+        <select id="translateEngine">
+          <option value="auto">Tự động (khuyến nghị)</option>
+          <option value="gemini">Gemini (chất lượng cao, có ngữ cảnh)</option>
+          <option value="google">Google (không cần key)</option>
+          <option value="mymemory">MyMemory</option>
+        </select>
+      </span>
+    </label>
+    <div class="row">
+      <span class="label">
+        <b>Gemini API key (Google AI Studio)</b>
+        <small id="geminiKeyHint">Chưa lưu key · Key chỉ lưu cục bộ trong trình duyệt (storage.local), không đồng bộ.</small>
+      </span>
+      <span class="control">
+        <input type="password" id="geminiApiKey" placeholder="Nhập AIza..." autocomplete="off" style="width:210px">
+        <button type="button" id="saveGeminiKey">Lưu key</button>
+        <button type="button" class="danger" id="clearGeminiKey">Xoá</button>
+      </span>
+    </div>
+    <div class="row">
+      <span class="label">
+        <b>Tên model Gemini</b>
+        <small>Chọn gợi ý hoặc tự nhập tên model từ AI Studio (hạn mức miễn phí khác nhau theo model).</small>
+      </span>
+      <span class="control">
+        <input type="text" id="geminiModel" list="geminiModelsList" placeholder="gemini-2.5-flash" style="width:210px">
+        <datalist id="geminiModelsList">
+          <option value="gemini-2.5-flash"></option>
+          <option value="gemini-2.5-flash-lite"></option>
+          <option value="gemini-2.0-flash"></option>
+        </datalist>
+        <button type="button" id="testGemini">🧪 Thử key</button>
+      </span>
+    </div>
+    <div id="geminiTestResult" class="test-out" role="status" aria-live="polite"></div>
+    <p class="hint privacy">
+      🔒 <b>Ghi chú riêng tư:</b> Khi dùng engine Gemini, các câu phụ đề cần dịch cùng tiêu đề khoá học/bài giảng được gửi tới máy chủ Google Gemini API. Nếu hết quota miễn phí hoặc mất mạng, extension tự rơi về Google Translate → MyMemory trong 5 phút để không làm gián đoạn bài học.
+    </p>
+    <div class="row" style="margin-top:8px">
+      <span class="label"><b>Cache bản dịch lâu dài</b><small id="cacheInfo">Đang đọc…</small></span>
+      <span class="control"><button type="button" class="danger" id="clearCache">Xoá cache</button></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Từ điển thuật ngữ riêng (Glossary)</h2>
+    <p class="sub">Giữ nguyên tên riêng/món ăn/công nghệ (vd: <code>bunny chow</code>, <code>Docker</code>) hoặc ép dịch cố định. Bạn cũng có thể bấm <b>🚫 Đừng dịch từ này</b> ngay trong popup tra từ lúc đang học.</p>
+
+    <div class="glossary-form">
+      <input type="text" id="gSource" placeholder="Thuật ngữ gốc (vd: bunny chow)">
+      <select id="gMode" style="min-width:130px">
+        <option value="keep">Giữ nguyên</option>
+        <option value="map">Dịch cố định →</option>
+      </select>
+      <input type="text" id="gTarget" placeholder="Bản dịch cố định" disabled>
+      <input type="text" id="gScope" placeholder="Khoá học (tuỳ chọn)">
+      <button type="button" class="primary" id="gAdd">+ Thêm</button>
+    </div>
+
+    <div class="glossary-list" id="glossaryList" aria-label="Danh sách thuật ngữ"></div>
+
+    <div class="actions" style="margin-top:10px">
+      <input type="text" id="gFilter" placeholder="Tìm nhanh trong glossary…" style="flex:1;min-width:180px">
+      <button type="button" id="gExport">Xuất JSON</button>
+      <button type="button" id="gImportBtn">Nhập JSON</button>
+      <input type="file" id="gImportFile" accept=".json,application/json" style="display:none">
+    </div>
   </section>
 
   <section class="card">
@@ -242,28 +382,6 @@
         <output id="maxWidthOut">1100 px</output>
       </span>
     </label>
-  </section>
-
-  <section class="card">
-    <h2>Dịch</h2>
-    <label class="row">
-      <span class="label"><b>Engine dịch</b><small>Tự động: thử Google trước, lỗi thì chuyển MyMemory.</small></span>
-      <span class="control">
-        <select id="translateEngine">
-          <option value="auto">Tự động (khuyến nghị)</option>
-          <option value="google">Google (không cần key)</option>
-          <option value="mymemory">MyMemory</option>
-        </select>
-      </span>
-    </label>
-    <p class="hint">
-      Google có thể tạm chặn (429) nếu gọi quá nhiều; khi đó extension tự chuyển sang MyMemory trong 5 phút.
-      Bản dịch đã dịch được lưu lại, nên xem lại bài cũ sẽ nhanh hơn.
-    </p>
-    <div class="row">
-      <span class="label"><b>Cache bản dịch</b><small id="cacheInfo">Đang đọc…</small></span>
-      <span class="control"><button type="button" class="danger" id="clearCache">Xoá cache</button></span>
-    </div>
   </section>
 
   <section class="card">

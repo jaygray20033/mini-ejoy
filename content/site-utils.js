@@ -85,6 +85,67 @@
     return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
   }
 
+  function firstText(selectors) {
+    for (const sel of selectors) {
+      try {
+        const el = document.querySelector(sel);
+        const t = el && (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (t) return t;
+      } catch (e) {
+        /* bỏ qua selector lỗi */
+      }
+    }
+    return "";
+  }
+
+  // Lấy ngữ cảnh trang (tên khoá học, tên bài giảng, mã phạm vi khoá học) phục vụ Gemini & Glossary.
+  function getPageContext() {
+    const host = String(location.hostname || "").toLowerCase();
+    const pathname = String(location.pathname || "");
+    const docTitle = String((document && document.title) || "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    let courseTitle = "";
+    let lectureTitle = "";
+    let courseScope = host;
+
+    if (/(^|\.)udemy\.com$/.test(host)) {
+      const m = pathname.match(/\/course\/([^/?#]+)/i);
+      courseScope = m ? `udemy:${m[1].toLowerCase()}` : "udemy";
+      courseTitle =
+        firstText(['[data-purpose="course-header-title"]', "header h1"]) ||
+        docTitle.replace(/\s*\|\s*Udemy.*$/i, "");
+      lectureTitle = firstText([
+        '[aria-current="true"] [data-purpose="item-title"]',
+        '[data-purpose="curriculum-item-viewer-content"] h1',
+      ]);
+    } else if (/(^|\.)coursera\.org$/.test(host)) {
+      const m = pathname.match(/\/learn\/([^/?#]+)/i);
+      courseScope = m ? `coursera:${m[1].toLowerCase()}` : "coursera";
+      lectureTitle = firstText(["h1", '[data-testid="item-name"]']);
+      courseTitle = docTitle
+        .replace(/\s*[|-]\s*Coursera.*$/i, "")
+        .replace(lectureTitle, "")
+        .replace(/^[|\s-]+|[|\s-]+$/g, "");
+      if (!courseTitle) courseTitle = m ? m[1].replace(/-/g, " ") : "Coursera";
+    } else if (/(^|\.)youtube\.com$/.test(host)) {
+      courseScope = "youtube";
+      lectureTitle =
+        firstText(["ytd-watch-metadata h1 yt-formatted-string", "ytd-watch-metadata h1", "#title h1"]) ||
+        docTitle.replace(/\s*-\s*YouTube$/i, "");
+      courseTitle = firstText(["ytd-channel-name a", "#channel-name a"]) || "YouTube";
+    } else {
+      lectureTitle = firstText(["h1"]) || docTitle;
+    }
+
+    return {
+      courseTitle: courseTitle.slice(0, 140),
+      lectureTitle: lectureTitle.slice(0, 160),
+      courseScope,
+    };
+  }
+
   ME.util = {
     cleanCue,
     normalizeCue,
@@ -94,5 +155,6 @@
     allTrackCues,
     videoKey,
     isTypingTarget,
+    getPageContext,
   };
 })();

@@ -22,7 +22,7 @@
     }
     ME.engine.start(adapter);
     ME.playerControls.init({ onToggle: () => ME.engine.toggle() });
-    ME.wordPopup.init();
+    ME.wordPopup.init(adapter);
   } catch (e) {
     console.error("[Mini Ejoy] Khởi động thất bại:", e);
   }
