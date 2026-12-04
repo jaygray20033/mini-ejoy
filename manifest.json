@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mini Ejoy (Udemy + Coursera + YouTube)",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Phụ đề song ngữ Anh - Việt, tra từ, giải thích AI, điều khiển học tập & sổ từ cho Udemy, Coursera và YouTube.",
   "permissions": ["storage"],
   "host_permissions": [

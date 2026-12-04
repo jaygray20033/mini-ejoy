@@ -23,6 +23,8 @@ import {
 } from "../lib/ai-plus.js";
 import {
   vocabSave,
+  vocabUpdate,
+  vocabReview,
   vocabRemove,
   vocabList,
   vocabKeys,
@@ -30,6 +32,9 @@ import {
   bookmarkSave,
   bookmarkRemove,
   bookmarkList,
+  getVocabStats,
+  exportAllData,
+  importAllData,
 } from "../lib/vocab-db.js";
 
 async function fetchText(url) {
@@ -144,6 +149,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case "vocab-save":
         return { ok: true, item: await vocabSave(msg.item) };
+      case "vocab-update":
+        return { ok: true, item: await vocabUpdate(msg.id, msg.patch || {}) };
+      case "vocab-review":
+        return { ok: true, ...(await vocabReview({ id: msg.id, grade: msg.grade })) };
+      case "vocab-stats":
+        return { ok: true, stats: await getVocabStats() };
+      case "backup-export":
+        return { ok: true, backup: await exportAllData() };
+      case "backup-import":
+        return {
+          ok: true,
+          ...(await importAllData(msg.backup, { mode: msg.mode || "merge" })),
+        };
       case "vocab-remove":
         await vocabRemove(msg.word || msg.id);
         return { ok: true, ...(await vocabKeys()) };

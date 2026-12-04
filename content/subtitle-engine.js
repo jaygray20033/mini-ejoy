@@ -61,6 +61,33 @@
   let internalSeek = false;
   let shadowPausedKey = "";
   let lastActiveSentenceForShadow = "";
+  let pendingJumpSec = parseHashJumpSec();
+
+  function parseHashJumpSec() {
+    const m = String(location.hash || "").match(/mini-ejoy-t=(\d+)/i);
+    return m ? Math.max(0, Number(m[1]) || 0) : 0;
+  }
+
+  function maybeApplyPendingJump(video) {
+    if (!pendingJumpSec || !video) return;
+    if ((Number(video.readyState) || 0) < 1 && !video.duration) return;
+    const sec = pendingJumpSec;
+    pendingJumpSec = 0;
+    seekTo(sec, true);
+    const mm = Math.floor(sec / 60);
+    const ss = String(sec % 60).padStart(2, "0");
+    ME.overlay.toast(`▶ Đã nhảy tới ${mm}:${ss} từ Sổ từ vựng`, 2800);
+    try {
+      const cleanHash = String(location.hash || "")
+        .replace(/[&#]?mini-ejoy-t=\d+/gi, "")
+        .replace(/^#&/, "#");
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search + (cleanHash === "#" ? "" : cleanHash)
+      );
+    } catch (e) {}
+  }
 
   function notifyListeners() {
     for (const fn of stateListeners) {
@@ -161,6 +188,7 @@
     lastPrefetchAt = -Infinity;
     lastTranscriptTryAt = -Infinity;
     applyNativeVisibility();
+    maybeApplyPendingJump(state.video);
     ME.overlay.render(state);
     notifyListeners();
     ME.log("reset:", reason);
@@ -823,6 +851,7 @@
   function tick(now) {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
+      pendingJumpSec = parseHashJumpSec() || pendingJumpSec;
       reset("url-change");
       if (adapter.prepare) adapter.prepare();
     }
@@ -845,6 +874,7 @@
     }
 
     applyNativeVisibility();
+    maybeApplyPendingJump(state.video);
 
     if (state.video && !life.transcript && adapter.getCues) {
       const syncCues = adapter.getCues();
@@ -885,6 +915,7 @@
     state.shadowPaused = false;
     translatedSentence = "";
     applyNativeVisibility();
+    maybeApplyPendingJump(state.video);
     ME.overlay.render(state);
     notifyListeners();
   }
@@ -897,6 +928,7 @@
 
   function onSettingsChange(next, meta) {
     applyNativeVisibility();
+    maybeApplyPendingJump(state.video);
     ME.overlay.applySettings();
 
     if (!C.shadowingMode && state.shadowPaused) {
@@ -952,6 +984,7 @@
     }
     loadBookmarkIds();
     applyNativeVisibility();
+    maybeApplyPendingJump(state.video);
     bindVideo(adapter.findVideo());
     lastVideoKey = ME.util.videoKey(state.video);
     if (adapter.prepare) adapter.prepare();

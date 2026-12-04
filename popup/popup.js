@@ -50,6 +50,7 @@
   chrome.runtime.sendMessage({ type: "vocab-keys" }, (res) => {
     if (chrome.runtime.lastError || !res || !res.ok) return;
     $("vocabCount").textContent = String(res.count || 0);
+    $("dueCount").textContent = String(res.dueCount || 0);
     $("bmCount").textContent = String(res.bookmarkCount || 0);
   });
 
@@ -68,6 +69,11 @@
 
   $("openVocab").addEventListener("click", () => {
     chrome.tabs.create({ url: chrome.runtime.getURL("vocab/vocab.html") });
+    window.close();
+  });
+
+  $("openFlashcard").addEventListener("click", () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL("vocab/vocab.html#flashcard") });
     window.close();
   });
 
