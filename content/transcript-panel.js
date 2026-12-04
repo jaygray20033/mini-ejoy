@@ -119,6 +119,15 @@
       time.className = "t-time";
       time.textContent = formatTime(item.start);
 
+      const actions = document.createElement("span");
+      actions.className = "t-actions";
+
+      const aiBtn = document.createElement("button");
+      aiBtn.type = "button";
+      aiBtn.className = "t-ai";
+      aiBtn.title = "💡 Giải thích câu này bằng AI";
+      aiBtn.textContent = "💡";
+
       const bm = document.createElement("button");
       bm.type = "button";
       bm.className = "t-bm";
@@ -127,7 +136,8 @@
       bm.textContent = isBm ? "★" : "🔖";
       bm.classList.toggle("saved", !!isBm);
 
-      top.append(time, bm);
+      actions.append(aiBtn, bm);
+      top.append(time, actions);
 
       const en = document.createElement("div");
       en.className = "t-en";
@@ -273,6 +283,25 @@
       return;
     }
 
+    const sumBtn = path.find((el) => el && el.classList && el.classList.contains("t-sum-btn"));
+    if (sumBtn) {
+      e.preventDefault();
+      if (ME.aiModal && ME.aiModal.summarizeLecture) ME.aiModal.summarizeLecture();
+      return;
+    }
+
+    const aiBtn = path.find((el) => el && el.classList && el.classList.contains("t-ai"));
+    if (aiBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = path.find((el) => el && el.classList && el.classList.contains("t-row"));
+      const entry = rowElements.find((x) => x.rowEl === row);
+      if (entry && ME.aiModal && ME.aiModal.explainSentence) {
+        ME.aiModal.explainSentence(entry.item.text);
+      }
+      return;
+    }
+
     const bmBtn = path.find((el) => el && el.classList && el.classList.contains("t-bm"));
     if (bmBtn) {
       e.preventDefault();
@@ -321,9 +350,10 @@
         .title{font-weight:700;font-size:14.5px;}
         .badge{font-size:11.5px;color:#c4b5fd;background:rgba(106,76,255,.24);
           padding:2px 7px;border-radius:999px;}
-        .t-tr-btn{margin-left:auto;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);
+        .t-tr-btn,.t-sum-btn{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);
           color:#fff;border-radius:7px;padding:4px 8px;font:600 11.5px system-ui,sans-serif;cursor:pointer;}
-        .t-tr-btn:hover{background:rgba(106,76,255,.5);}
+        .t-tr-btn{margin-left:auto;}
+        .t-tr-btn:hover,.t-sum-btn:hover{background:rgba(106,76,255,.5);}
         .t-close{border:0;background:transparent;color:#9ca3af;font-size:20px;line-height:1;
           cursor:pointer;padding:2px 6px;border-radius:6px;}
         .t-close:hover{background:rgba(255,255,255,.1);color:#fff;}
@@ -342,9 +372,10 @@
         .t-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;}
         .t-time{font-size:11.5px;font-variant-numeric:tabular-nums;color:#a5b4fc;
           background:rgba(99,102,241,.18);padding:1px 6px;border-radius:4px;}
-        .t-bm{border:0;background:transparent;color:#9ca3af;cursor:pointer;font-size:13px;
+        .t-actions{display:inline-flex;align-items:center;gap:2px;}
+        .t-bm,.t-ai{border:0;background:transparent;color:#9ca3af;cursor:pointer;font-size:13px;
           padding:1px 5px;border-radius:4px;}
-        .t-bm:hover{background:rgba(255,255,255,.12);color:#fff;}
+        .t-bm:hover,.t-ai:hover{background:rgba(255,255,255,.12);color:#fff;}
         .t-bm.saved{color:#fbbf24;}
         .t-en{color:#f9fafb;font-weight:500;}
         .t-vi{color:#fde68a;font-size:13px;margin-top:3px;}
@@ -354,7 +385,8 @@
         <div class="head">
           <span class="title">📜 Transcript</span>
           <span class="badge count">0 câu</span>
-          <button class="t-tr-btn" type="button" title="Dịch trước 12 câu đang xem">🌐 Dịch 12 câu</button>
+          <button class="t-tr-btn" type="button" title="Dịch trước 12 câu đang xem">🌐 Dịch 12</button>
+          <button class="t-sum-btn" type="button" title="Tóm tắt toàn bài giảng bằng Gemini AI">📝 Tóm tắt</button>
           <button class="t-close" type="button" title="Đóng (Alt + H)" aria-label="Đóng">×</button>
         </div>
         <div class="search-wrap">

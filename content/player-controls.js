@@ -33,6 +33,7 @@
     KeyP: "toggle-autopause",
     KeyS: "toggle-shadowing",
     KeyB: "bookmark-subtitle",
+    KeyG: "explain-sentence",
     KeyH: "toggle-transcript",
   };
 
@@ -65,6 +66,7 @@
       resumeTimer = 0;
       if (hoverSources.size > 0) return;
       if (ME.wordPopup && ME.wordPopup.isOpen && ME.wordPopup.isOpen()) return;
+      if (ME.aiModal && ME.aiModal.isOpen && ME.aiModal.isOpen()) return;
       if (!pausedByHover) return;
 
       pausedByHover = false;
@@ -157,6 +159,12 @@
       }
       case "bookmark-subtitle":
         if (ME.engine) ME.engine.toggleBookmark();
+        return true;
+      case "explain-sentence":
+        if (ME.aiModal && ME.aiModal.explainSentence) ME.aiModal.explainSentence();
+        return true;
+      case "summarize-lecture":
+        if (ME.aiModal && ME.aiModal.summarizeLecture) ME.aiModal.summarizeLecture();
         return true;
       case "cycle-speed":
         if (ME.engine) ME.engine.cycleSpeed();

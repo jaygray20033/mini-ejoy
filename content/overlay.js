@@ -117,6 +117,7 @@
           <span class="sep"></span>
           <button class="cbtn" data-cmd="toggle-shadowing" type="button" title="Shadowing: tự dừng cuối mỗi câu (Alt + S)">🗣</button>
           <button class="cbtn" data-cmd="bookmark-subtitle" type="button" title="Lưu Bookmark câu hiện tại (Alt + B)">🔖</button>
+          <button class="cbtn" data-cmd="explain-sentence" type="button" title="💡 Giải thích câu bằng AI (Alt + G)">💡</button>
           <span class="sep"></span>
           <button class="cbtn" data-cmd="toggle-english" type="button" title="Bật/tắt dòng Anh (Alt + 1)">EN</button>
           <button class="cbtn" data-cmd="toggle-vietnamese" type="button" title="Bật/tắt dòng Việt (Alt + 2)">VI</button>

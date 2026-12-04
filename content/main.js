@@ -22,6 +22,7 @@
     }
     ME.engine.start(adapter);
     if (ME.transcriptPanel) ME.transcriptPanel.init(adapter);
+    if (ME.aiModal) ME.aiModal.init(adapter);
     ME.playerControls.init({ onToggle: () => ME.engine.toggle() });
     ME.wordPopup.init(adapter);
   } catch (e) {

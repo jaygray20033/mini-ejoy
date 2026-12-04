@@ -40,6 +40,9 @@
   let speakBtn = null;
   let saveBtn = null;
   let keepBtn = null;
+  let aiCtxBtn = null;
+  let aiExplainBtn = null;
+  let aiBoxEl = null;
   let lemmaEl = null;
   let viEl = null;
   let contextEl = null;
@@ -292,7 +295,11 @@
         savedSet.clear();
         (res.keys || []).forEach((k) => savedSet.add(String(k).toLowerCase()));
         if (ME.overlay && ME.overlay.setSavedWords) ME.overlay.setSavedWords([...savedSet]);
-        renderActionButtons();
+        if (aiBoxEl && !current.aiLoaded) {
+      aiBoxEl.replaceChildren();
+      aiBoxEl.style.display = "none";
+    }
+    renderActionButtons();
         showBriefStatus("Đã xoá khỏi sổ từ vựng.");
       }
       return;
@@ -332,7 +339,11 @@
       savedSet.add(key);
       if (base) savedSet.add(base.toLowerCase());
       if (ME.overlay && ME.overlay.setSavedWords) ME.overlay.setSavedWords([...savedSet]);
-      renderActionButtons();
+      if (aiBoxEl && !current.aiLoaded) {
+      aiBoxEl.replaceChildren();
+      aiBoxEl.style.display = "none";
+    }
+    renderActionButtons();
       showBriefStatus("⭐ Đã lưu vào sổ từ vựng!");
     } else {
       showBriefStatus("Không lưu được từ vựng.");
@@ -368,6 +379,88 @@
     } else {
       showBriefStatus("Không cập nhật được Glossary.");
     }
+  }
+
+  async function requestWordInContext() {
+    if (!current || !current.text || !aiBoxEl) return;
+    const myToken = token;
+    const ctxInfo =
+      ME.engine && ME.engine.getSurroundingContext
+        ? ME.engine.getSurroundingContext(current.sentence)
+        : { sentence: current.sentence || current.text, before: [], after: [] };
+    const sentence = ctxInfo.sentence || current.sentence || current.text;
+    const pageCtx = ME.util.getPageContext ? ME.util.getPageContext() : {};
+
+    aiBoxEl.replaceChildren();
+    aiBoxEl.style.display = "block";
+    aiBoxEl.className = "ai-box";
+    aiBoxEl.textContent = "⏳ Đang hỏi Gemini nghĩa trong câu…";
+    if (aiCtxBtn) aiCtxBtn.disabled = true;
+    position();
+
+    const res = await sendMsg(
+      {
+        type: "ai-word-context",
+        word: current.text,
+        sentence,
+        surroundingBefore: ctxInfo.before,
+        surroundingAfter: ctxInfo.after,
+        courseTitle: pageCtx.courseTitle || "",
+        lectureTitle: pageCtx.lectureTitle || "",
+        model: C.geminiModel || "gemini-2.5-flash",
+      },
+      28000
+    );
+
+    if (aiCtxBtn) aiCtxBtn.disabled = false;
+    if (myToken !== token || !shown || !current) return;
+
+    aiBoxEl.replaceChildren();
+    if (!res || !res.ok || !res.data) {
+      aiBoxEl.className = "ai-box err";
+      const errText = document.createElement("div");
+      errText.textContent = "⚠️ " + ((res && res.error) || "Không gọi được Gemini AI.");
+      aiBoxEl.appendChild(errText);
+      if (res && (res.code === "NO_KEY" || res.code === "BAD_KEY" || res.code === "MODEL_NOT_FOUND")) {
+        const optBtn = document.createElement("button");
+        optBtn.type = "button";
+        optBtn.className = "act-btn open-opt-btn";
+        optBtn.style.marginTop = "6px";
+        optBtn.textContent = "⚙️ Mở Cài đặt nhập key";
+        aiBoxEl.appendChild(optBtn);
+      }
+      position();
+      return;
+    }
+
+    const d = res.data;
+    const head = document.createElement("div");
+    head.className = "ai-head";
+    head.textContent =
+      "🧠 Nghĩa trong câu" +
+      (d.pos_in_context ? ` (${d.pos_in_context})` : "") +
+      (res.cached ? " · cache" : "");
+
+    const main = document.createElement("div");
+    main.className = "ai-meaning";
+    main.textContent = d.meaning_in_context || "";
+
+    aiBoxEl.append(head, main);
+
+    if (d.nuance) {
+      const nu = document.createElement("div");
+      nu.className = "ai-nuance";
+      nu.textContent = d.nuance;
+      aiBoxEl.appendChild(nu);
+    }
+    if (Array.isArray(d.examples) && d.examples[0] && d.examples[0].en) {
+      const ex = document.createElement("div");
+      ex.className = "ai-ex";
+      ex.textContent =
+        "VD: " + d.examples[0].en + (d.examples[0].vi ? " — " + d.examples[0].vi : "");
+      aiBoxEl.appendChild(ex);
+    }
+    position();
   }
 
   function showBriefStatus(msg) {
@@ -500,6 +593,10 @@
     viEl.textContent = meaning || "";
     viEl.style.display = meaning ? "block" : "none";
 
+    if (aiBoxEl && !current.aiLoaded) {
+      aiBoxEl.replaceChildren();
+      aiBoxEl.style.display = "none";
+    }
     renderActionButtons();
     renderContext(c);
     renderDefinitions(c);
@@ -755,7 +852,10 @@
         (el.classList.contains("speak") ||
           el.classList.contains("close") ||
           el.classList.contains("save-btn") ||
-          el.classList.contains("keep-btn"))
+          el.classList.contains("keep-btn") ||
+          el.classList.contains("ai-ctx-btn") ||
+          el.classList.contains("ai-exp-btn") ||
+          el.classList.contains("open-opt-btn"))
     );
     if (!btn) return;
     e.preventDefault();
@@ -764,6 +864,16 @@
     else if (btn.classList.contains("speak")) playCurrent();
     else if (btn.classList.contains("save-btn")) toggleSaveCurrent();
     else if (btn.classList.contains("keep-btn")) toggleKeepCurrent();
+    else if (btn.classList.contains("ai-ctx-btn")) {
+      if (current) current.aiLoaded = true;
+      requestWordInContext();
+    } else if (btn.classList.contains("ai-exp-btn")) {
+      const sent = (current && current.sentence) || "";
+      hide();
+      if (ME.aiModal && ME.aiModal.explainSentence) ME.aiModal.explainSentence(sent);
+    } else if (btn.classList.contains("open-opt-btn")) {
+      sendMsg({ type: "open-options" }, 4000);
+    }
   }
 
   function onViewportChange() {
@@ -822,6 +932,15 @@
         .act-btn:hover{background:#eef0f7;}
         .act-btn.active{background:#ecfdf3;border-color:#86efac;color:#15803d;}
         .act-btn.active-keep{background:#fff7ed;border-color:#fdba74;color:#c2410c;}
+        .act-btn.ai-btn{background:#f5f3ff;border-color:#ddd6fe;color:#5b21b6;}
+        .act-btn.ai-btn:hover{background:#ede9fe;}
+        .ai-box{display:none;margin-top:9px;padding:9px 11px;border-radius:9px;
+          background:#f5f3ff;border:1px solid #ddd6fe;font-size:13px;color:#2e2550;}
+        .ai-box.err{background:#fff5f5;border-color:#fecaca;color:#991b1b;}
+        .ai-head{font-size:11.5px;font-weight:700;color:#6d28d9;text-transform:uppercase;letter-spacing:.3px;}
+        .ai-meaning{font-size:15px;font-weight:700;color:#4c1d95;margin-top:2px;}
+        .ai-nuance{margin-top:4px;color:#4b5563;font-size:12.5px;}
+        .ai-ex{margin-top:5px;font-style:italic;color:#5b6178;font-size:12.5px;}
         .context{margin:9px 0 0;padding:8px 10px;border-radius:8px;background:#f4f5f8;
           font-size:13px;color:#3a3f55;word-break:break-word;}
         .context mark{background:#ffe9a8;color:inherit;padding:0 2px;border-radius:3px;}
@@ -849,7 +968,10 @@
         <div class="toolbar">
           <button class="act-btn save-btn" type="button">⭐ Lưu từ</button>
           <button class="act-btn keep-btn" type="button" title="Thêm vào Glossary giữ nguyên không dịch">🚫 Đừng dịch từ này</button>
+          <button class="act-btn ai-btn ai-ctx-btn" type="button" title="Hỏi Gemini nghĩa chính xác của từ này trong câu">🧠 Nghĩa trong câu</button>
+          <button class="act-btn ai-btn ai-exp-btn" type="button" title="Giải thích ngữ pháp & thành ngữ cả câu bằng AI">💡 Giải thích câu</button>
         </div>
+        <div class="ai-box"></div>
         <div class="context"></div>
         <div class="defs"></div>
         <div class="status"></div>
@@ -861,6 +983,9 @@
     speakBtn = shadow.querySelector(".speak");
     saveBtn = shadow.querySelector(".save-btn");
     keepBtn = shadow.querySelector(".keep-btn");
+    aiCtxBtn = shadow.querySelector(".ai-ctx-btn");
+    aiExplainBtn = shadow.querySelector(".ai-exp-btn");
+    aiBoxEl = shadow.querySelector(".ai-box");
     lemmaEl = shadow.querySelector(".lemma");
     viEl = shadow.querySelector(".vi");
     contextEl = shadow.querySelector(".context");

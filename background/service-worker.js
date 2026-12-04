@@ -16,6 +16,12 @@ import {
 import { lookup } from "../lib/dictionary.js";
 import { cacheClear, cacheStats } from "../lib/translate-cache.js";
 import {
+  explainSentence,
+  explainWordInContext,
+  summarizeLecture,
+  aiCacheClear,
+} from "../lib/ai-plus.js";
+import {
   vocabSave,
   vocabRemove,
   vocabList,
@@ -103,6 +109,39 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "lookup":
         return { ok: true, data: await lookup(msg.word) };
 
+      case "ai-explain-sentence":
+        return await explainSentence({
+          sentence: msg.sentence,
+          surroundingBefore: msg.surroundingBefore,
+          surroundingAfter: msg.surroundingAfter,
+          courseTitle: msg.courseTitle,
+          lectureTitle: msg.lectureTitle,
+          model: msg.model,
+          forceRefresh: !!msg.forceRefresh,
+        });
+      case "ai-word-context":
+        return await explainWordInContext({
+          word: msg.word,
+          sentence: msg.sentence,
+          surroundingBefore: msg.surroundingBefore,
+          surroundingAfter: msg.surroundingAfter,
+          courseTitle: msg.courseTitle,
+          lectureTitle: msg.lectureTitle,
+          model: msg.model,
+          forceRefresh: !!msg.forceRefresh,
+        });
+      case "ai-summarize-lecture":
+        return await summarizeLecture({
+          sentences: msg.sentences,
+          courseTitle: msg.courseTitle,
+          lectureTitle: msg.lectureTitle,
+          model: msg.model,
+          forceRefresh: !!msg.forceRefresh,
+        });
+      case "open-options":
+        await chrome.runtime.openOptionsPage();
+        return { ok: true };
+
       case "vocab-save":
         return { ok: true, item: await vocabSave(msg.item) };
       case "vocab-remove":
@@ -133,7 +172,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "cache-stats":
         return { ok: true, ...(await cacheStats()) };
       case "clear-translate-cache":
-        await cacheClear();
+        await Promise.all([cacheClear(), aiCacheClear()]);
         return { ok: true };
       case "ping":
         return { ok: true, version: chrome.runtime.getManifest().version };

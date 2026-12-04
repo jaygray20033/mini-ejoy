@@ -13,6 +13,10 @@ Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ An
 
 ## Tính năng chính & Phím tắt
 
+- **AI Plus bằng Gemini miễn phí (Phase 6)** — chỉ gọi khi bạn bấm nút, có cache lâu dài:
+  - `💡 Giải thích câu` (`Alt + G` hoặc nút `💡` trên thanh điều khiển / Transcript / popup từ): phân tích bản dịch tự nhiên, cấu trúc ngữ pháp, thành ngữ/cụm động từ và 2–3 ví dụ tương tự (có nút 🔊 nghe đọc).
+  - `🧠 Nghĩa trong câu` (trong popup tra từ): giải thích nghĩa chính xác, vai trò ngữ pháp và sắc thái của từ/cụm từ ngay trong câu đang học.
+  - `📝 Tóm tắt` (trên đầu bảng Transcript): tóm tắt toàn bộ bài giảng (tự chia nhỏ nếu bài dài), liệt kê ý chính + thuật ngữ cốt lõi + nút **📋 Sao chép Markdown**.
 - **Điều khiển học tập (Phase 5)** — thao tác qua **thanh nút nhỏ dưới phụ đề** hoặc phím tắt:
   - `Alt + ,` / `Alt + .`: nhảy về **câu trước** / **câu sau**.
   - `Alt + R`: **lặp lại câu hiện tại** (`3×` → `∞` → Tắt).
@@ -32,8 +36,8 @@ Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ An
 ## Cấu trúc thư mục
 
 ```
-manifest.json                   # Manifest V3 (v0.7.0) + manifest.commands
-background/service-worker.js    # dịch đơn/lô, Gemini, Glossary, từ điển, IndexedDB từ & bookmark, commands
+manifest.json                   # Manifest V3 (v0.8.0) + manifest.commands
+background/service-worker.js    # dịch đơn/lô, Gemini AI Plus, Glossary, từ điển, IndexedDB, commands
 content/
   config.js                     # cấu hình mặc định + log
   main.js                       # điểm vào
@@ -46,6 +50,7 @@ content/
   word-utils.js                 # tách từ, đoán lemma, đánh dấu từ đã lưu
   overlay.js                    # overlay Shadow DOM + thanh nút điều khiển học tập (.ctrl-bar)
   transcript-panel.js           # bảng Transcript song ngữ bên cạnh (Shadow DOM)
+  ai-modal.js                   # hộp thoại AI Plus: Giải thích câu & Tóm tắt bài giảng (Shadow DOM)
   translator.js                 # hàng đợi dịch + prefetch theo lô
   subtitle-engine.js            # vòng đời video/SPA, đồng bộ câu gộp, nhảy câu/loop/shadowing/bookmark
   word-popup.js                 # popup tra từ, phát âm, ⭐ Lưu từ, 🚫 Đừng dịch từ này
@@ -54,7 +59,8 @@ content/
 lib/
   settings-schema.js            # schema cài đặt dùng chung
   glossary.js                   # quản lý Glossary + placeholder [[T0]] + tên riêng viết hoa
-  prompts.js                    # mẫu prompt Gemini dịch theo lô có ngữ cảnh
+  prompts.js                    # mẫu prompt JSON cho dịch lô Gemini & AI Plus (giải thích, nghĩa từ, tóm tắt)
+  ai-plus.js                    # gọi Gemini AI Plus, parse JSON an toàn, chia nhỏ bài dài, cache AI lâu dài
   translate.js                  # Gemini + Google gtx + MyMemory + fallback + cooldown
   translate-cache.js            # cache bản dịch lâu dài trong service worker
   dictionary.js                 # Free Dictionary API
@@ -69,4 +75,4 @@ icons/
 
 ## Trạng thái
 
-Đã hoàn thành **Phase 0–5 (gồm cả mục 4D YouTube và Phase 3B)**, kiểm thử tự động **66/66 PASS**. Kế hoạch chi tiết xem tại `docs/todo.md`.
+Đã hoàn thành **Phase 0–6 (gồm cả mục 4D YouTube và Phase 3B)**, kiểm thử tự động **76/76 PASS**. Kế hoạch chi tiết xem tại `docs/todo.md`.

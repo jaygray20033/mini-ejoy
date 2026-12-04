@@ -971,6 +971,35 @@
     }
   }
 
+  function getSurroundingContext(customSentence = "") {
+    const target = String(customSentence || state.sentenceText || state.currentText || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const timeline = getTimeline();
+    if (!target || !timeline || !timeline.length) {
+      return { sentence: target, before: [], after: [] };
+    }
+
+    let idx = timeline.findIndex((it) => it.text === target);
+    if (idx < 0) {
+      idx = timeline.findIndex((it) => it.text.includes(target) || target.includes(it.text));
+    }
+    if (idx < 0 && state.video) {
+      const vt = Number(state.video.currentTime) || 0;
+      for (let i = timeline.length - 1; i >= 0; i--) {
+        if (timeline[i].start <= vt + 0.3) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx < 0) return { sentence: target, before: [], after: [] };
+
+    const before = timeline.slice(Math.max(0, idx - 2), idx).map((x) => x.text);
+    const after = timeline.slice(idx + 1, idx + 3).map((x) => x.text);
+    return { sentence: target, before, after };
+  }
+
   ME.engine = {
     start,
     toggle,
@@ -984,6 +1013,7 @@
     isBookmarked: (sentenceEn) => bookmarkedIds.has(makeBookmarkId(sentenceEn)),
     getTimeline,
     hasFullTranscript,
+    getSurroundingContext,
     subscribe: (fn) => {
       stateListeners.add(fn);
       return () => stateListeners.delete(fn);
