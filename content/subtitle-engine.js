@@ -1,11 +1,16 @@
-// Động cơ chính: theo dõi câu phụ đề hiện tại -> gộp câu hoàn chỉnh -> dịch -> báo overlay vẽ.
-// - Dòng EN (state.currentText): hiển thị đúng theo cue gốc đang phát (và bọc từ để tra nghĩa).
-// - Dòng VI (state.viText): hiển thị bản dịch của CÂU HOÀN CHỈNH chứa cue đang phát
-//   (tránh dịch vụn từng mẩu bị cắt đôi giữa câu).
-// - Xử lý SPA, đổi <video>, fullscreen, và dịch trước theo lô (batch prefetch).
+// Động cơ chính: theo dõi câu phụ đề hiện tại -> gộp câu hoàn chỉnh -> dịch -> báo overlay vẽ,
+// đồng thời quản lý các điều khiển học tập (Phase 5):
+// - Nhảy câu trước / câu sau (theo danh sách cue VTT hoặc lịch sử câu trực tiếp)
+// - Lặp lại câu hiện tại (Loop N lần hoặc vô hạn)
+// - Auto-pause cuối câu (chế độ Shadowing: dừng sau mỗi câu để nhắc lại)
+// - Đổi tốc độ phát (0.75x .. 2x)
+// - Bookmark câu hiện tại vào IndexedDB
+// - Cung cấp dữ liệu cho bảng Transcript song ngữ bên cạnh
 (() => {
   const ME = window.MiniEjoy;
   const C = ME.config;
+
+  const SPEED_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
   const state = {
     enabled: true,
@@ -13,7 +18,21 @@
     sentenceText: "",
     viText: "",
     video: null,
+    playbackRate: 1,
+    loop: {
+      active: false,
+      infinite: false,
+      total: 0,
+      remaining: 0,
+      start: 0,
+      end: 0,
+      dynamicEnd: false,
+      text: "",
+    },
+    shadowPaused: false,
+    bookmarkedCurrent: false,
   };
+
   const life = {
     captionEverSeen: false,
     playStartedAt: 0,
@@ -21,9 +40,12 @@
     transcript: null,
     mergedTranscript: null,
     transcriptUrlTried: "",
+    seenCues: [], // [{ index, start, end, text, viText }] cho trang không có VTT (Udemy/YouTube)
   };
 
   const liveMerger = ME.merger ? ME.merger.createLiveMerger() : null;
+  const stateListeners = new Set();
+  const bookmarkedIds = new Set();
 
   let adapter = null;
   let lastUrl = location.href;
@@ -36,6 +58,56 @@
   let settingsBound = false;
   let glossaryBound = false;
   let translatedSentence = "";
+  let internalSeek = false;
+  let shadowPausedKey = "";
+  let lastActiveSentenceForShadow = "";
+
+  function notifyListeners() {
+    for (const fn of stateListeners) {
+      try {
+        fn(state);
+      } catch (e) {
+        /* bỏ qua */
+      }
+    }
+  }
+
+  function makeBookmarkId(sentenceEn, url = location.href) {
+    const clean = String(sentenceEn || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    if (!clean) return "";
+    try {
+      const u = new URL(url);
+      u.searchParams.delete("t");
+      u.hash = "";
+      return `${u.hostname}${u.pathname}${u.search}`.toLowerCase() + "|" + clean;
+    } catch (e) {
+      return String(url).toLowerCase() + "|" + clean;
+    }
+  }
+
+  function refreshBookmarkFlag() {
+    const activeSent = state.sentenceText || state.currentText;
+    const id = activeSent ? makeBookmarkId(activeSent) : "";
+    state.bookmarkedCurrent = !!(id && bookmarkedIds.has(id));
+  }
+
+  async function loadBookmarkIds() {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "vocab-keys" });
+      if (res && res.ok && Array.isArray(res.bookmarkIds)) {
+        bookmarkedIds.clear();
+        res.bookmarkIds.forEach((id) => bookmarkedIds.add(String(id)));
+        refreshBookmarkFlag();
+        ME.overlay.render(state);
+        notifyListeners();
+      }
+    } catch (e) {
+      /* bỏ qua */
+    }
+  }
 
   function nativeShouldHide() {
     if (!state.enabled) return false;
@@ -52,34 +124,56 @@
     }
   }
 
+  function clearLoop() {
+    state.loop = {
+      active: false,
+      infinite: false,
+      total: 0,
+      remaining: 0,
+      start: 0,
+      end: 0,
+      dynamicEnd: false,
+      text: "",
+    };
+  }
+
   function reset(reason) {
     requestToken++;
     ME.translator.cancelPending();
     if (adapter && adapter.onReset) adapter.onReset(reason);
     if (liveMerger) liveMerger.reset();
+    clearLoop();
     state.currentText = "";
     state.sentenceText = "";
     state.viText = "";
+    state.shadowPaused = false;
+    state.bookmarkedCurrent = false;
     translatedSentence = "";
+    shadowPausedKey = "";
+    lastActiveSentenceForShadow = "";
     life.captionEverSeen = false;
     life.playStartedAt = 0;
     life.hintShown = false;
     life.transcript = null;
     life.mergedTranscript = null;
     life.transcriptUrlTried = "";
+    life.seenCues = [];
     lastPrefetchAt = -Infinity;
     lastTranscriptTryAt = -Infinity;
     applyNativeVisibility();
     ME.overlay.render(state);
+    notifyListeners();
     ME.log("reset:", reason);
   }
 
   function unbindVideo() {
     if (!videoHandlers) return;
-    const { video, onMeta, onEmptied, onSeeking } = videoHandlers;
+    const { video, onMeta, onEmptied, onSeeking, onRate, onPlay } = videoHandlers;
     video.removeEventListener("loadedmetadata", onMeta);
     video.removeEventListener("emptied", onEmptied);
     video.removeEventListener("seeking", onSeeking);
+    video.removeEventListener("ratechange", onRate);
+    video.removeEventListener("play", onPlay);
     videoHandlers = null;
   }
 
@@ -89,17 +183,424 @@
     state.video = video || null;
     if (!video) return;
 
+    state.playbackRate = Number(video.playbackRate) || 1;
+
     const onMeta = () => reset("loadedmetadata");
     const onEmptied = () => reset("emptied");
     const onSeeking = () => {
+      if (internalSeek) {
+        internalSeek = false;
+        return;
+      }
       if (adapter && adapter.onSeek) adapter.onSeek();
       if (liveMerger) liveMerger.reset();
+      state.shadowPaused = false;
     };
+    const onRate = () => {
+      state.playbackRate = Number(video.playbackRate) || 1;
+      ME.overlay.render(state);
+      notifyListeners();
+    };
+    const onPlay = () => {
+      if (state.shadowPaused) {
+        state.shadowPaused = false;
+        ME.overlay.render(state);
+        notifyListeners();
+      }
+    };
+
     video.addEventListener("loadedmetadata", onMeta);
     video.addEventListener("emptied", onEmptied);
     video.addEventListener("seeking", onSeeking);
-    videoHandlers = { video, onMeta, onEmptied, onSeeking };
+    video.addEventListener("ratechange", onRate);
+    video.addEventListener("play", onPlay);
+    videoHandlers = { video, onMeta, onEmptied, onSeeking, onRate, onPlay };
     ME.log("gắn video:", video.currentSrc || video.src || "(chưa có src)");
+  }
+
+  // Danh sách câu theo thời gian: ưu tiên câu đã gộp từ VTT, sau đó VTT thô, cuối cùng là seenCues trực tiếp.
+  function getTimeline() {
+    if (C.mergeSubtitles !== false && life.mergedTranscript && life.mergedTranscript.length) {
+      return life.mergedTranscript;
+    }
+    if (life.transcript && life.transcript.length) {
+      return life.transcript.map((c, idx) => ({
+        index: idx,
+        start: Number(c.start) || 0,
+        end: Number(c.end) || 0,
+        text: ME.util.normalizeCue(c.text),
+      }));
+    }
+    return life.seenCues;
+  }
+
+  function hasFullTranscript() {
+    return !!(
+      (life.mergedTranscript && life.mergedTranscript.length) ||
+      (life.transcript && life.transcript.length)
+    );
+  }
+
+  function recordSeenSentence(sentenceText, viText) {
+    if (!sentenceText || hasFullTranscript() || !state.video) return;
+    const vt = Number(state.video.currentTime) || 0;
+    const list = life.seenCues;
+    const last = list[list.length - 1];
+
+    if (last && last.text === sentenceText) {
+      last.end = Math.max(last.end, vt + 0.2);
+      if (viText && viText !== "…") last.viText = viText;
+      return;
+    }
+    // Nếu câu mới là phần mở rộng trực tiếp của câu vừa ghi (bộ đệm trượt Udemy), cập nhật tại chỗ
+    if (last && sentenceText.startsWith(last.text) && vt - last.end <= 2.5) {
+      last.text = sentenceText;
+      last.end = Math.max(last.end, vt + 0.2);
+      if (viText && viText !== "…") last.viText = viText;
+      return;
+    }
+    // Kiểm tra đã từng ghi câu này quanh thời điểm hiện tại chưa (khi tua lại)
+    const existing = list.find(
+      (item) => item.text === sentenceText && Math.abs(item.start - vt) <= 6
+    );
+    if (existing) {
+      existing.end = Math.max(existing.end, vt + 0.2);
+      if (viText && viText !== "…") existing.viText = viText;
+      return;
+    }
+
+    list.push({
+      index: list.length,
+      start: Math.max(0, vt - 0.2),
+      end: vt + 1.5,
+      text: sentenceText,
+      viText: viText && viText !== "…" ? viText : "",
+    });
+    if (list.length > 500) list.shift();
+    list.sort((a, b) => a.start - b.start);
+    list.forEach((it, i) => (it.index = i));
+  }
+
+  function seekTo(seconds, autoPlay = true) {
+    const video = state.video;
+    if (!video) return;
+    const target = Math.max(0, Number(seconds) || 0);
+    internalSeek = true;
+    state.shadowPaused = false;
+    try {
+      video.currentTime = target;
+      if (autoPlay && video.paused && !video.ended) {
+        const p = video.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      }
+    } catch (e) {
+      internalSeek = false;
+    }
+  }
+
+  // --- Điều khiển học tập (Phase 5) ---
+  function prevCue() {
+    const video = state.video;
+    if (!video) return false;
+    clearLoop();
+    shadowPausedKey = "";
+
+    const vt = Number(video.currentTime) || 0;
+    const timeline = getTimeline();
+
+    if (timeline && timeline.length) {
+      let curIdx = -1;
+      for (let i = timeline.length - 1; i >= 0; i--) {
+        if (timeline[i].start <= vt + 0.25) {
+          curIdx = i;
+          break;
+        }
+      }
+      if (curIdx >= 0) {
+        const cur = timeline[curIdx];
+        // Nếu đã phát quá 2.2 giây trong câu dài -> nhảy về đầu câu hiện tại; ngược lại nhảy về câu trước.
+        const targetItem =
+          vt - cur.start > 2.2 || curIdx === 0 ? cur : timeline[curIdx - 1];
+        seekTo(targetItem.start);
+        ME.overlay.render(state);
+        notifyListeners();
+        return true;
+      }
+    }
+
+    seekTo(Math.max(0, vt - 5));
+    ME.overlay.render(state);
+    notifyListeners();
+    return true;
+  }
+
+  function nextCue() {
+    const video = state.video;
+    if (!video) return false;
+    clearLoop();
+    shadowPausedKey = "";
+
+    const vt = Number(video.currentTime) || 0;
+    const timeline = getTimeline();
+
+    if (timeline && timeline.length) {
+      const nextItem = timeline.find((item) => item.start > vt + 0.25);
+      if (nextItem) {
+        seekTo(nextItem.start + 0.02);
+        ME.overlay.render(state);
+        notifyListeners();
+        return true;
+      }
+    }
+
+    const maxDur = Number.isFinite(video.duration) ? video.duration : vt + 5;
+    seekTo(Math.min(maxDur, vt + 5));
+    ME.overlay.render(state);
+    notifyListeners();
+    return true;
+  }
+
+  function cycleLoop() {
+    const video = state.video;
+    if (!video) return state.loop;
+
+    // Đang tắt -> bật lặp N lần; đang lặp N lần -> chuyển sang lặp vô hạn (∞); đang ∞ -> tắt.
+    if (state.loop.active && !state.loop.infinite) {
+      state.loop.infinite = true;
+      ME.overlay.toast("🔁 Lặp câu hiện tại: Vô hạn (nhấn lại để tắt)", 2500);
+      ME.overlay.render(state);
+      notifyListeners();
+      return state.loop;
+    }
+
+    if (state.loop.active && state.loop.infinite) {
+      clearLoop();
+      ME.overlay.toast("Đã tắt lặp câu", 2000);
+      ME.overlay.render(state);
+      notifyListeners();
+      return state.loop;
+    }
+
+    const vt = Number(video.currentTime) || 0;
+    const timeline = getTimeline();
+    const n = Math.max(1, Number(C.loopCount) || 3);
+
+    let item = null;
+    if (timeline && timeline.length) {
+      item =
+        ME.merger && hasFullTranscript()
+          ? ME.merger.findSentenceAt(timeline, vt, state.currentText)
+          : [...timeline].reverse().find((x) => x.start <= vt + 0.3);
+    }
+
+    if (item) {
+      const dynamic = !hasFullTranscript();
+      state.loop = {
+        active: true,
+        infinite: false,
+        total: n,
+        remaining: n,
+        start: Math.max(0, item.start),
+        end: dynamic ? Math.max(vt + 4, item.end + 1.5) : Math.max(item.start + 0.8, item.end),
+        dynamicEnd: dynamic,
+        text: item.text || state.sentenceText || state.currentText,
+      };
+    } else {
+      state.loop = {
+        active: true,
+        infinite: false,
+        total: n,
+        remaining: n,
+        start: Math.max(0, vt - 1.5),
+        end: vt + 3.0,
+        dynamicEnd: !!state.sentenceText,
+        text: state.sentenceText || state.currentText || "",
+      };
+    }
+
+    if (video.paused && !video.ended) {
+      seekTo(state.loop.start, true);
+    }
+    ME.overlay.toast(`🔁 Lặp câu hiện tại: ${n} lần`, 2500);
+    ME.overlay.render(state);
+    notifyListeners();
+    return state.loop;
+  }
+
+  function cycleSpeed() {
+    const video = state.video;
+    if (!video) return 1;
+    const cur = Number(video.playbackRate) || 1;
+    const idx = SPEED_STEPS.findIndex((s) => Math.abs(s - cur) < 0.04);
+    const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+    try {
+      video.playbackRate = next;
+      state.playbackRate = next;
+    } catch (e) {
+      /* bỏ qua */
+    }
+    ME.overlay.toast(`⏩ Tốc độ phát: ${next}x`, 2000);
+    ME.overlay.render(state);
+    notifyListeners();
+    return next;
+  }
+
+  async function toggleBookmark(customItem = null) {
+    const sentenceEn =
+      (customItem && customItem.sentence_en) || state.sentenceText || state.currentText;
+    if (!sentenceEn) {
+      ME.overlay.toast("Chưa có câu phụ đề nào đang hiện để đánh dấu.", 2500);
+      return null;
+    }
+
+    const id = makeBookmarkId(sentenceEn);
+    if (bookmarkedIds.has(id)) {
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: "bookmark-remove",
+          id,
+        });
+        if (res && res.ok) {
+          bookmarkedIds.delete(id);
+          refreshBookmarkFlag();
+          ME.overlay.toast("Đã bỏ đánh dấu câu.", 2200);
+          ME.overlay.render(state);
+          notifyListeners();
+        }
+      } catch (e) {
+        /* bỏ qua */
+      }
+      return { saved: false, id };
+    }
+
+    const pageCtx = ME.util.getPageContext ? ME.util.getPageContext() : {};
+    const vt =
+      customItem && customItem.timestamp != null
+        ? customItem.timestamp
+        : state.video
+        ? Math.round(Number(state.video.currentTime) || 0)
+        : 0;
+    const vi =
+      (customItem && customItem.sentence_vi) ||
+      ME.translator.peek(sentenceEn) ||
+      (state.viText !== "…" ? state.viText : "");
+
+    const payload = {
+      id,
+      sentence_en: sentenceEn,
+      sentence_vi: vi,
+      courseUrl: location.href,
+      courseTitle: pageCtx.courseTitle || "",
+      lectureTitle: pageCtx.lectureTitle || "",
+      timestamp: vt,
+      createdAt: Date.now(),
+    };
+
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "bookmark-save",
+        item: payload,
+      });
+      if (res && res.ok) {
+        bookmarkedIds.add(id);
+        refreshBookmarkFlag();
+        ME.overlay.toast("🔖 Đã lưu câu vào Bookmark!", 2400);
+        ME.overlay.render(state);
+        notifyListeners();
+        return { saved: true, id, item: res.item };
+      }
+    } catch (e) {
+      /* bỏ qua */
+    }
+    return null;
+  }
+
+  function handleLoopAndShadowing() {
+    const video = state.video;
+    if (!video || video.ended) return;
+    const vt = Number(video.currentTime) || 0;
+
+    // 1) Xử lý lặp câu (Loop)
+    if (state.loop.active) {
+      // Nếu là trang DOM trực tiếp (dynamicEnd) và câu trên màn hình vừa nhảy sang câu khác -> chốt điểm kết câu & tua lại ngay
+      if (
+        state.loop.dynamicEnd &&
+        state.loop.text &&
+        state.sentenceText &&
+        state.sentenceText !== state.loop.text &&
+        !state.sentenceText.startsWith(state.loop.text)
+      ) {
+        state.loop.end = Math.max(state.loop.start + 0.8, vt - 0.08);
+        state.loop.dynamicEnd = false;
+      }
+
+      if (!video.paused && vt >= state.loop.end - 0.06) {
+        if (state.loop.infinite) {
+          seekTo(state.loop.start, true);
+          return;
+        }
+        if (state.loop.remaining > 1) {
+          state.loop.remaining--;
+          seekTo(state.loop.start, true);
+          ME.overlay.render(state);
+          notifyListeners();
+          return;
+        }
+        clearLoop();
+        ME.overlay.render(state);
+        notifyListeners();
+      }
+      return; // Đang lặp câu thì không kích hoạt dừng Shadowing chồng lên
+    }
+
+    // 2) Xử lý Auto-pause cuối câu (Chế độ Shadowing)
+    if (!C.shadowingMode || video.paused) return;
+
+    if (hasFullTranscript()) {
+      const timeline = getTimeline();
+      const cur =
+        ME.merger && C.mergeSubtitles !== false
+          ? ME.merger.findSentenceAt(timeline, vt, state.currentText)
+          : timeline.find((x) => vt >= x.start && vt <= x.end + 0.12);
+
+      if (cur) {
+        const key = `${cur.index}:${cur.start.toFixed(2)}`;
+        if (vt >= cur.end - 0.1 && shadowPausedKey !== key) {
+          shadowPausedKey = key;
+          state.shadowPaused = true;
+          try {
+            video.pause();
+          } catch (e) {}
+          ME.overlay.render(state);
+          notifyListeners();
+        }
+      }
+      return;
+    }
+
+    // Chế độ Shadowing cho trang DOM trực tiếp (Udemy/YouTube):
+    // Khi câu vừa hiện kết thúc (chuyển về rỗng hoặc sang hẳn câu mới không phải nối tiếp) -> tạm dừng ngay.
+    const curSent = state.sentenceText || "";
+    if (
+      lastActiveSentenceForShadow &&
+      curSent !== lastActiveSentenceForShadow &&
+      (!curSent || !curSent.startsWith(lastActiveSentenceForShadow))
+    ) {
+      if (shadowPausedKey !== lastActiveSentenceForShadow) {
+        shadowPausedKey = lastActiveSentenceForShadow;
+        lastActiveSentenceForShadow = curSent;
+        state.shadowPaused = true;
+        try {
+          video.pause();
+        } catch (e) {}
+        ME.overlay.render(state);
+        notifyListeners();
+        return;
+      }
+    }
+    if (curSent) {
+      lastActiveSentenceForShadow = curSent;
+    }
   }
 
   function resolveSentenceAndContext(cueText) {
@@ -111,7 +612,6 @@
     const mergeOn = C.mergeSubtitles !== false;
     const vt = state.video ? Number(state.video.currentTime) || 0 : 0;
 
-    // 1) Có sẵn danh sách cue đầy đủ (Coursera / VTT): lấy câu hoàn chỉnh chứa cue đang phát.
     if (mergeOn && life.mergedTranscript && life.mergedTranscript.length && ME.merger) {
       const group = ME.merger.findSentenceAt(life.mergedTranscript, vt, cueText);
       if (group) {
@@ -125,7 +625,6 @@
       }
     }
 
-    // 2) Trang không có VTT trước (Udemy) hoặc tắt gộp: dùng bộ đệm trượt + lưu ngữ cảnh câu trước.
     if (liveMerger) {
       const useLiveMerge = mergeOn && !(adapter && adapter.handlesOwnMerge);
       const live = liveMerger.onCue(cueText, vt, { mergeEnabled: useLiveMerge });
@@ -147,17 +646,20 @@
       state.sentenceText = cueText || "";
       state.viText = "";
       translatedSentence = "";
+      refreshBookmarkFlag();
       ME.overlay.render(state);
+      notifyListeners();
       return;
     }
 
     const { sentenceText, context } = resolveSentenceAndContext(cueText);
     state.sentenceText = sentenceText;
+    refreshBookmarkFlag();
+    recordSeenSentence(sentenceText, "");
 
-    // Cùng 1 câu đã gộp với cue trước đó và đã có bản dịch -> chỉ cập nhật chữ EN theo cue mới,
-    // giữ nguyên bản dịch câu hoàn chỉnh ở dòng VI (không gọi API lại, không chớp).
     if (!forceRetranslate && sentenceText === translatedSentence && state.viText && state.viText !== "…") {
       ME.overlay.render(state);
+      notifyListeners();
       return;
     }
 
@@ -165,7 +667,9 @@
     if (cached) {
       translatedSentence = sentenceText;
       state.viText = cached;
+      recordSeenSentence(sentenceText, cached);
       ME.overlay.render(state);
+      notifyListeners();
       return;
     }
 
@@ -180,12 +684,15 @@
       state.viText = "…";
     }
     ME.overlay.render(state);
+    notifyListeners();
 
     const translated = await ME.translator.request(sentenceText, context);
     if (token !== requestToken || state.sentenceText !== sentenceText) return;
     translatedSentence = sentenceText;
     state.viText = translated || "(không dịch được)";
+    recordSeenSentence(sentenceText, state.viText);
     ME.overlay.render(state);
+    notifyListeners();
   }
 
   function rebuildMergedTranscript() {
@@ -201,10 +708,10 @@
       life.mergedTranscript.length,
       "câu"
     );
-    // Nếu đang hiện 1 cue đơn trước khi VTT nạp xong, nâng cấp ngay lên bản dịch câu hoàn chỉnh.
     if (state.enabled && state.currentText && C.showVietnamese && C.mergeSubtitles !== false) {
       onCueChanged(state.currentText, true);
     }
+    notifyListeners();
   }
 
   async function maybeLoadTranscript(now) {
@@ -246,7 +753,6 @@
     const t = state.video.currentTime || 0;
     const pageCtx = ME.util.getPageContext ? ME.util.getPageContext() : {};
 
-    // Ưu tiên dịch trước theo danh sách CÂU ĐÃ GỘP (tiết kiệm lượt gọi, ngữ cảnh chuẩn).
     if (C.mergeSubtitles !== false && life.mergedTranscript && life.mergedTranscript.length) {
       lastPrefetchAt = now;
       const windowSec = Math.max(C.prefetchWindowSec || 30, 45);
@@ -266,7 +772,9 @@
 
       if (texts.length) {
         ME.log("prefetch theo lô", texts.length, "câu gộp");
-        ME.translator.prefetchBatch(texts, { ...pageCtx, previousSentences: prev });
+        ME.translator
+          .prefetchBatch(texts, { ...pageCtx, previousSentences: prev })
+          .then(() => notifyListeners());
       }
       return;
     }
@@ -281,7 +789,7 @@
 
     if (texts.length) {
       ME.log("prefetch", texts.length, "cue");
-      ME.translator.prefetchBatch(texts, pageCtx);
+      ME.translator.prefetchBatch(texts, pageCtx).then(() => notifyListeners());
     }
   }
 
@@ -338,7 +846,6 @@
 
     applyNativeVisibility();
 
-    // Nếu track đã có sẵn danh sách cue đồng bộ (Coursera), nạp & gộp câu TRƯỚC khi dịch cue đầu tiên.
     if (state.video && !life.transcript && adapter.getCues) {
       const syncCues = adapter.getCues();
       if (syncCues && syncCues.length) {
@@ -352,8 +859,12 @@
     if (liveMerger && state.video) {
       liveMerger.touch(state.video.currentTime, state.currentText);
     }
+    if (state.sentenceText && !hasFullTranscript() && state.video) {
+      recordSeenSentence(state.sentenceText, state.viText);
+    }
     if (text !== state.currentText) onCueChanged(text);
 
+    handleLoopAndShadowing();
     maybeCaptionHint(now, text);
     maybeLoadTranscript(now);
     prefetchUpcoming(now);
@@ -364,15 +875,18 @@
     state.enabled = !state.enabled;
     requestToken++;
     ME.translator.cancelPending();
+    clearLoop();
     if (adapter.onReset) adapter.onReset("toggle");
     if (liveMerger) liveMerger.reset();
     if (adapter.onToggle) adapter.onToggle(state.enabled);
     state.currentText = "";
     state.sentenceText = "";
     state.viText = "";
+    state.shadowPaused = false;
     translatedSentence = "";
     applyNativeVisibility();
     ME.overlay.render(state);
+    notifyListeners();
   }
 
   function retranslateCurrent() {
@@ -385,12 +899,17 @@
     applyNativeVisibility();
     ME.overlay.applySettings();
 
+    if (!C.shadowingMode && state.shadowPaused) {
+      state.shadowPaused = false;
+    }
+
     if (!C.showVietnamese) {
       requestToken++;
       ME.translator.cancelPending();
       state.viText = "";
       translatedSentence = "";
       ME.overlay.render(state);
+      notifyListeners();
       return;
     }
 
@@ -407,6 +926,7 @@
       return;
     }
     ME.overlay.render(state);
+    notifyListeners();
   }
 
   function loop() {
@@ -430,6 +950,7 @@
       glossaryBound = true;
       ME.translator.subscribeGlossaryChange(retranslateCurrent);
     }
+    loadBookmarkIds();
     applyNativeVisibility();
     bindVideo(adapter.findVideo());
     lastVideoKey = ME.util.videoKey(state.video);
@@ -450,5 +971,23 @@
     }
   }
 
-  ME.engine = { start, toggle, retranslateCurrent, state };
+  ME.engine = {
+    start,
+    toggle,
+    retranslateCurrent,
+    prevCue,
+    nextCue,
+    cycleLoop,
+    cycleSpeed,
+    seekTo,
+    toggleBookmark,
+    isBookmarked: (sentenceEn) => bookmarkedIds.has(makeBookmarkId(sentenceEn)),
+    getTimeline,
+    hasFullTranscript,
+    subscribe: (fn) => {
+      stateListeners.add(fn);
+      return () => stateListeners.delete(fn);
+    },
+    state,
+  };
 })();

@@ -1,6 +1,6 @@
 # Mini Ejoy
 
-Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ Anh–Việt**, **dịch chuẩn theo câu hoàn chỉnh + thuật ngữ + Gemini AI**, **rê/click tra từ tức thì & lưu từ vựng** trên **Udemy**, **Coursera** và **YouTube**.
+Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ Anh–Việt**, **dịch chuẩn theo câu hoàn chỉnh + thuật ngữ + Gemini AI**, **rê/click tra từ tức thì**, **điều khiển học tập (lặp câu, shadowing, transcript)** và **sổ từ vựng / bookmark** trên **Udemy**, **Coursera** và **YouTube**.
 
 ## Cài đặt
 
@@ -11,26 +11,32 @@ Extension Chrome/Edge (dùng cá nhân) hiển thị **phụ đề song ngữ An
 
 > Nếu đang dùng extension **Ejoy thật** trên Coursera/YouTube, hãy tắt nó khi test để tránh hai extension vẽ chồng lên nhau.
 
-## Sử dụng chính
+## Tính năng chính & Phím tắt
 
-- **Alt + T**: bật/tắt nhanh phụ đề của extension (khi tắt, phụ đề gốc của trang hiện lại).
+- **Điều khiển học tập (Phase 5)** — thao tác qua **thanh nút nhỏ dưới phụ đề** hoặc phím tắt:
+  - `Alt + ,` / `Alt + .`: nhảy về **câu trước** / **câu sau**.
+  - `Alt + R`: **lặp lại câu hiện tại** (`3×` → `∞` → Tắt).
+  - `Alt + S`: bật/tắt chế độ **Shadowing** (tự tạm dừng ở cuối mỗi câu để bạn nhại lại).
+  - `Alt + B`: **Bookmark câu** hiện tại kèm timestamp vào IndexedDB.
+  - `Alt + H`: mở/đóng bảng **Transcript song ngữ bên cạnh** (tìm kiếm, tự cuộn, click câu nhảy tới thời điểm).
+  - `Alt + 1` / `Alt + 2` / `Alt + T`: bật/tắt dòng Anh, dòng Việt, hoặc toàn bộ phụ đề; `Alt + P`: bật/tắt Auto-pause.
+  - Đổi nhanh tốc độ phát (`0.75x` → `2x`) ngay trên thanh điều khiển.
 - **Tra từ kiểu Ejoy (Phase 4)**:
-  - Rê chuột (~220 ms), click vào từ tiếng Anh trên phụ đề, hoặc **bôi đen cả cụm từ** để mở popup tra nghĩa, phiên âm IPA, dạng gốc (`lemma`), định nghĩa, câu ngữ cảnh và nghe 🔊 phát âm.
-  - **Auto-pause**: tự tạm dừng video khi di chuột vào phụ đề / mở popup và tự phát tiếp khi đóng popup & rời chuột (có công tắc bật/tắt trong Cài đặt).
-  - **⭐ Lưu từ**: lưu vào IndexedDB (dùng chung cho Udemy, Coursera, YouTube), tô màu nổi bật từ đã lưu ngay trên phụ đề, xem lại & xuất **Anki (.tsv) / CSV** trong trang **📚 Sổ từ vựng**.
-  - **🚫 Đừng dịch từ này**: thêm nhanh từ/cụm từ vào Glossary giữ nguyên và dịch lại câu đang phát ngay tức thì.
+  - Rê chuột (~220 ms), click từ tiếng Anh, hoặc **bôi đen cụm từ** để xem IPA, dạng gốc, nghĩa Việt, định nghĩa Anh, câu ngữ cảnh và nghe 🔊 phát âm.
+  - **⭐ Lưu từ** (IndexedDB dùng chung cho Udemy, Coursera, YouTube + đánh dấu màu trên phụ đề) và **🚫 Đừng dịch từ này** (thêm ngay vào Glossary).
+  - Xem lại từ vựng & câu Bookmark, lọc theo khoá học và xuất **Anki (.tsv) / CSV** tại trang **📚 Sổ từ vựng & Câu đánh dấu**.
 - **Dịch chuẩn hơn (Phase 3B)**:
-  - **Tầng A (không cần key)**: tự gộp các cue bị cắt đôi thành câu hoàn chỉnh trước khi dịch (dòng EN vẫn khớp đúng cue gốc); bảo vệ tên riêng/thuật ngữ (`bunny chow`, `Docker`, `Kubernetes`…) bằng Glossary + placeholder an toàn.
-  - **Tầng B (Gemini free key)**: dịch theo lô (tối đa 12 câu/lượt) kèm tiêu đề khoá học/bài giảng + câu trước làm ngữ cảnh; tự rơi về Google → MyMemory nếu hết quota miễn phí.
+  - **Tầng A (không cần key)**: gộp cue bị cắt đôi thành câu hoàn chỉnh trước khi dịch + bảo vệ thuật ngữ/tên riêng bằng Glossary Placeholder.
+  - **Tầng B (Gemini free key)**: dịch & prefetch theo lô 12 câu kèm tên khoá/bài + câu trước làm ngữ cảnh; hết quota tự rơi về Google → MyMemory.
 
 ## Cấu trúc thư mục
 
 ```
-manifest.json                   # Manifest V3 (v0.6.0)
-background/service-worker.js    # dịch đơn/lô, Gemini key, Glossary, từ điển, IndexedDB từ vựng, fetch VTT
+manifest.json                   # Manifest V3 (v0.7.0) + manifest.commands
+background/service-worker.js    # dịch đơn/lô, Gemini, Glossary, từ điển, IndexedDB từ & bookmark, commands
 content/
   config.js                     # cấu hình mặc định + log
-  main.js                       # điểm vào (nạp cài đặt rồi khởi động)
+  main.js                       # điểm vào
   settings.js                   # nạp/lưu/áp dụng cài đặt
   site-utils.js                 # helper dùng chung + lấy tên khoá học/bài giảng
   sentence-merger.js            # gộp cue VTT/track & bộ đệm trượt thành câu hoàn chỉnh
@@ -38,11 +44,12 @@ content/
   sites/coursera.js             # adapter Coursera (textTracks + VTT fallback)
   sites/youtube.js              # adapter YouTube (DOM segment/line + debounce + câu cuộn)
   word-utils.js                 # tách từ, đoán lemma, đánh dấu từ đã lưu
-  overlay.js                    # overlay Shadow DOM, 2 dòng EN/VI, thu gọn mini-player
+  overlay.js                    # overlay Shadow DOM + thanh nút điều khiển học tập (.ctrl-bar)
+  transcript-panel.js           # bảng Transcript song ngữ bên cạnh (Shadow DOM)
   translator.js                 # hàng đợi dịch + prefetch theo lô
-  subtitle-engine.js            # vòng đời video/SPA, đồng bộ câu gộp, nhắc CC
+  subtitle-engine.js            # vòng đời video/SPA, đồng bộ câu gộp, nhảy câu/loop/shadowing/bookmark
   word-popup.js                 # popup tra từ, phát âm, ⭐ Lưu từ, 🚫 Đừng dịch từ này
-  player-controls.js            # phím tắt Alt+T + Auto-pause / Auto-resume
+  player-controls.js            # phím tắt học tập + Auto-pause / Auto-resume
   styles.css                    # ẩn phụ đề gốc của trang
 lib/
   settings-schema.js            # schema cài đặt dùng chung
@@ -51,15 +58,15 @@ lib/
   translate.js                  # Gemini + Google gtx + MyMemory + fallback + cooldown
   translate-cache.js            # cache bản dịch lâu dài trong service worker
   dictionary.js                 # Free Dictionary API
-  vocab-db.js                   # IndexedDB lưu sổ từ vựng (chống trùng)
+  vocab-db.js                   # IndexedDB lưu từ vựng & câu Bookmark (chống trùng)
   cache.js                      # cache bản dịch trong bộ nhớ trang
   vtt-parser.js                 # parse VTT/SRT
-options/                        # cài đặt giao diện, Gemini API key/model, quản lý Glossary
-popup/                          # mở nhanh Sổ từ vựng & Cài đặt
-vocab/                          # sổ từ vựng: tìm kiếm, lọc khoá học, nghe lại, xuất Anki/CSV
+options/                        # cài đặt giao diện, điều khiển học tập, Gemini, Glossary
+popup/                          # công tắc nhanh, mở Transcript, Sổ từ & Cài đặt
+vocab/                          # tab Từ vựng & tab Câu đánh dấu, tìm kiếm, xuất Anki/CSV
 icons/
 ```
 
 ## Trạng thái
 
-Đã hoàn thành **Phase 0–3, mục 4D (YouTube), Phase 3B (Tầng A + Tầng B Gemini) và Phase 4 (Tra từ + Auto-pause + Sổ từ vựng)**, kiểm thử tự động **48/48 PASS**. Kế hoạch chi tiết xem tại `docs/todo.md`.
+Đã hoàn thành **Phase 0–5 (gồm cả mục 4D YouTube và Phase 3B)**, kiểm thử tự động **66/66 PASS**. Kế hoạch chi tiết xem tại `docs/todo.md`.

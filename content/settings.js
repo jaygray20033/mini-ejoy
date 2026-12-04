@@ -21,6 +21,9 @@
     ME.config.wordLookup = current.wordLookup;
     ME.config.autoPause = current.autoPause;
     ME.config.autoResume = current.autoResume;
+    ME.config.showControlBar = current.showControlBar;
+    ME.config.shadowingMode = current.shadowingMode;
+    ME.config.loopCount = current.loopCount;
     ME.config.position = current.position;
     ME.config.marginPx = current.marginPx;
     ME.config.viFontSize = current.viFontSize + "px";

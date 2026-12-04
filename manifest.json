@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Mini Ejoy (Udemy + Coursera + YouTube)",
-  "version": "0.6.0",
-  "description": "Phụ đề song ngữ Anh - Việt, tra từ & lưu từ vựng cho Udemy, Coursera và YouTube.",
+  "version": "0.7.0",
+  "description": "Phụ đề song ngữ Anh - Việt, tra từ, điều khiển học tập & sổ từ cho Udemy, Coursera và YouTube.",
   "permissions": ["storage"],
   "host_permissions": [
     "https://*.udemy.com/*",
@@ -36,6 +36,7 @@
         "content/overlay.js",
         "content/translator.js",
         "content/subtitle-engine.js",
+        "content/transcript-panel.js",
         "content/word-popup.js",
         "content/player-controls.js",
         "content/main.js"
@@ -51,5 +52,38 @@
     "default_icon": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
   },
   "options_page": "options/options.html",
+  "commands": {
+    "prev-subtitle": {
+      "suggested_key": { "default": "Alt+Comma" },
+      "description": "Nhảy về câu phụ đề trước"
+    },
+    "next-subtitle": {
+      "suggested_key": { "default": "Alt+Period" },
+      "description": "Nhảy sang câu phụ đề sau"
+    },
+    "repeat-subtitle": {
+      "suggested_key": { "default": "Alt+R" },
+      "description": "Lặp lại câu hiện tại (Loop)"
+    },
+    "toggle-subtitles": {
+      "suggested_key": { "default": "Alt+T" },
+      "description": "Bật/tắt toàn bộ phụ đề Mini Ejoy"
+    },
+    "toggle-english": {
+      "description": "Bật/tắt dòng phụ đề tiếng Anh"
+    },
+    "toggle-vietnamese": {
+      "description": "Bật/tắt dòng phụ đề tiếng Việt"
+    },
+    "toggle-autopause": {
+      "description": "Bật/tắt Auto-pause khi tra từ"
+    },
+    "toggle-shadowing": {
+      "description": "Bật/tắt Auto-pause cuối câu (Shadowing)"
+    },
+    "bookmark-subtitle": {
+      "description": "Đánh dấu (Bookmark) câu phụ đề hiện tại"
+    }
+  },
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
 }

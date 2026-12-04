@@ -218,6 +218,18 @@
       <span class="label"><b>Tự phát tiếp khi rời chuột</b><small>Tự phát lại video khi đóng popup và đưa chuột ra ngoài phụ đề (chỉ khi trước đó do Auto-pause dừng).</small></span>
       <span class="control"><input type="checkbox" id="autoResume"></span>
     </label>
+    <label class="row">
+      <span class="label"><b>Thanh nút điều khiển học tập trên video</b><small>Hiện thanh nút nhỏ (Câu trước/sau, Lặp câu, Shadowing, Bookmark, Tốc độ, Transcript) dưới phụ đề.</small></span>
+      <span class="control"><input type="checkbox" id="showControlBar"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Chế độ Shadowing (Auto-pause cuối câu)</b><small>Tự động dừng video ở cuối mỗi câu để bạn nhại lại (phím nhanh: <code>Alt + S</code>).</small></span>
+      <span class="control"><input type="checkbox" id="shadowingMode"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Số lần lặp câu mặc định</b><small>Số lần lặp khi nhấn <code>Alt + R</code> hoặc nút 🔁 (nhấn thêm lần nữa để lặp vô hạn).</small></span>
+      <span class="control"><input type="number" id="loopCount" min="1" max="10" style="min-width:90px"></span>
+    </label>
   </section>
 
   <section class="card">
@@ -391,7 +403,7 @@
     </div>
   </section>
 
-  <p class="sub">Mẹo: nhấn <code>Alt + T</code> để bật/tắt nhanh phụ đề khi đang xem video.</p>
+  <p class="sub">Phím tắt học tập: <code>Alt + ,</code> câu trước · <code>Alt + .</code> câu sau · <code>Alt + R</code> lặp câu · <code>Alt + S</code> shadowing · <code>Alt + B</code> bookmark · <code>Alt + H</code> transcript · <code>Alt + 1/2</code> ẩn/hiện EN/VI · <code>Alt + T</code> bật/tắt nhanh (đổi thêm tại <code>chrome://extensions/shortcuts</code>).</p>
 </div>
 <script src="../lib/settings-schema.js"></script>
 <script src="options.js"></script>

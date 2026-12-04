@@ -1,15 +1,22 @@
-// Vẽ khung phụ đề (Shadow DOM để CSS của trang không ảnh hưởng).
-// - Hai dòng EN/VI bật/tắt độc lập.
-// - Màu, cỡ chữ, độ đậm, nền mờ, độ rộng, vị trí trên/dưới lấy từ ME.settings.
-// - Khi bật tra từ, dòng EN được bọc <span class="word"> (từ đã lưu có thêm class "saved")
-//   để hover/click/bôi đen tra nghĩa và kích hoạt auto-pause.
-// - Chỉ ghi DOM khi nội dung/vị trí thật sự đổi -> không chớp, không layout thrashing.
+// Vẽ khung phụ đề + thanh nút điều khiển học tập nhỏ (Shadow DOM để CSS trang không ảnh hưởng).
+// - Hai dòng EN/VI bật/tắt độc lập; bọc <span class="word"> (và .saved) khi bật tra từ.
+// - Thanh điều khiển nhỏ (.ctrl-bar): Câu trước, Lặp câu, Câu sau, Shadowing, Bookmark, EN/VI, Tốc độ, Transcript.
+// - Chỉ ghi DOM khi nội dung/trạng thái/vị trí thật sự đổi.
 (() => {
   const ME = window.MiniEjoy;
   const C = ME.config;
-  let host, shadow, box, enEl, viEl, toastEl, adapter;
+  let host, shadow, stack, box, enEl, viEl, ctrlBar, toastEl, adapter;
+  let ctrlBtns = {};
   let lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
-  let lastRender = { en: null, vi: null, showEn: null, showVi: null, visible: null, lookup: null };
+  let lastRender = {
+    en: null,
+    vi: null,
+    showEn: null,
+    showVi: null,
+    visible: null,
+    lookup: null,
+    ctrlKey: null,
+  };
   let toastTimer = 0;
   let savedWords = new Set();
 
@@ -43,6 +50,7 @@
     lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
     lastRender.en = null;
     lastRender.lookup = null;
+    lastRender.ctrlKey = null;
   }
 
   function init(a) {
@@ -53,12 +61,14 @@
     shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
       <style>
-        .box{position:fixed;display:none;left:50%;transform:translateX(-50%);
-          width:max-content;box-sizing:border-box;
+        .stack{position:fixed;left:50%;transform:translateX(-50%);display:none;
+          flex-direction:column;align-items:center;gap:5px;pointer-events:none;
+          will-change:left,top,bottom;}
+        .box{display:none;width:max-content;box-sizing:border-box;
           max-width:min(90vw,var(--me-max-width,1100px));padding:6px 14px;border-radius:6px;
           background:rgba(0,0,0,var(--me-bg-alpha,.78));text-align:center;
           font-family:system-ui,Arial,sans-serif;text-shadow:0 1px 2px #000;
-          transition:opacity .12s ease;will-change:left,top,bottom;pointer-events:none;}
+          transition:opacity .12s ease;pointer-events:none;}
         .box.interactive{pointer-events:auto;}
         .box.compact{padding:4px 9px;border-radius:5px;}
         .box.compact .en{font-size:max(12px,calc(var(--me-en-size,20px) * .68));}
@@ -75,31 +85,85 @@
         .word.saved:hover{background:rgba(134,239,172,.24);}
         .vi{display:none;color:var(--me-vi-color,#ffe27a);font-size:var(--me-vi-size,22px);
           font-weight:var(--me-vi-weight,600);line-height:1.35;pointer-events:none;user-select:none;}
+
+        .ctrl-bar{display:none;align-items:center;gap:3px;padding:3px 7px;border-radius:999px;
+          background:rgba(18,20,30,.72);backdrop-filter:blur(6px);
+          border:1px solid rgba(255,255,255,.14);pointer-events:auto;
+          opacity:.38;transition:opacity .16s ease,background .16s ease;
+          font:600 11.5px/1 system-ui,"Segoe UI",Arial,sans-serif;user-select:none;}
+        .ctrl-bar:hover,.ctrl-bar.pinned{opacity:.96;background:rgba(18,20,30,.92);}
+        .cbtn{border:0;background:transparent;color:rgba(255,255,255,.88);cursor:pointer;
+          padding:4px 6px;border-radius:999px;font:inherit;line-height:1;
+          display:inline-flex;align-items:center;gap:3px;transition:background .12s,color .12s;}
+        .cbtn:hover{background:rgba(255,255,255,.16);color:#fff;}
+        .cbtn.on{background:rgba(106,76,255,.78);color:#fff;}
+        .cbtn.warn{background:rgba(245,158,11,.85);color:#111;}
+        .cbtn.off{opacity:.48;}
+        .sep{width:1px;height:12px;background:rgba(255,255,255,.18);margin:0 2px;}
+
         .toast{position:fixed;display:none;left:50%;top:14%;transform:translateX(-50%);
           max-width:min(80vw,640px);padding:9px 16px;border-radius:8px;
           background:rgba(17,17,17,.92);color:#fff;font:500 15px/1.4 system-ui,Arial,sans-serif;
           box-shadow:0 4px 18px rgba(0,0,0,.35);text-align:center;}
       </style>
-      <div class="box" role="region" aria-live="polite">
-        <div class="en"></div><div class="vi"></div>
+      <div class="stack">
+        <div class="box" role="region" aria-live="polite">
+          <div class="en"></div><div class="vi"></div>
+        </div>
+        <div class="ctrl-bar" role="toolbar" aria-label="Điều khiển học tập Mini Ejoy">
+          <button class="cbtn" data-cmd="prev-subtitle" type="button" title="Câu trước (Alt + ,)">⏮</button>
+          <button class="cbtn" data-cmd="repeat-subtitle" type="button" title="Lặp lại câu hiện tại (Alt + R)">🔁</button>
+          <button class="cbtn" data-cmd="next-subtitle" type="button" title="Câu sau (Alt + .)">⏭</button>
+          <span class="sep"></span>
+          <button class="cbtn" data-cmd="toggle-shadowing" type="button" title="Shadowing: tự dừng cuối mỗi câu (Alt + S)">🗣</button>
+          <button class="cbtn" data-cmd="bookmark-subtitle" type="button" title="Lưu Bookmark câu hiện tại (Alt + B)">🔖</button>
+          <span class="sep"></span>
+          <button class="cbtn" data-cmd="toggle-english" type="button" title="Bật/tắt dòng Anh (Alt + 1)">EN</button>
+          <button class="cbtn" data-cmd="toggle-vietnamese" type="button" title="Bật/tắt dòng Việt (Alt + 2)">VI</button>
+          <button class="cbtn" data-cmd="cycle-speed" type="button" title="Đổi tốc độ phát video">1x</button>
+          <button class="cbtn" data-cmd="toggle-transcript" type="button" title="Mở bảng Transcript song ngữ (Alt + H)">📜</button>
+        </div>
       </div>
       <div class="toast" role="status" aria-live="polite"></div>`;
+
+    stack = shadow.querySelector(".stack");
     box = shadow.querySelector(".box");
     enEl = shadow.querySelector(".en");
     viEl = shadow.querySelector(".vi");
+    ctrlBar = shadow.querySelector(".ctrl-bar");
     toastEl = shadow.querySelector(".toast");
 
-    // Hỗ trợ auto-pause khi rê chuột vào khung phụ đề (khi đang bật tra từ).
-    box.addEventListener("mouseenter", () => {
-      if (C.wordLookup && ME.playerControls && ME.playerControls.onHoverEnter) {
-        ME.playerControls.onHoverEnter("overlay");
+    if (ctrlBar && ctrlBar.querySelectorAll) {
+      ctrlBtns = {};
+      for (const b of ctrlBar.querySelectorAll(".cbtn")) {
+        const cmd = b.getAttribute("data-cmd");
+        if (cmd) ctrlBtns[cmd] = b;
       }
-    });
-    box.addEventListener("mouseleave", () => {
-      if (ME.playerControls && ME.playerControls.onHoverLeave) {
-        ME.playerControls.onHoverLeave("overlay");
-      }
-    });
+      ctrlBar.addEventListener("click", (e) => {
+        const path = e.composedPath ? e.composedPath() : [e.target];
+        const btn = path.find((el) => el && el.getAttribute && el.getAttribute("data-cmd"));
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cmd = btn.getAttribute("data-cmd");
+        if (ME.playerControls && ME.playerControls.executeCommand) {
+          ME.playerControls.executeCommand(cmd, "toolbar");
+        }
+      });
+    }
+
+    if (box) {
+      box.addEventListener("mouseenter", () => {
+        if (C.wordLookup && ME.playerControls && ME.playerControls.onHoverEnter) {
+          ME.playerControls.onHoverEnter("overlay");
+        }
+      });
+      box.addEventListener("mouseleave", () => {
+        if (ME.playerControls && ME.playerControls.onHoverLeave) {
+          ME.playerControls.onHoverLeave("overlay");
+        }
+      });
+    }
 
     applySettings();
 
@@ -116,13 +180,88 @@
     return !!(adapter.showEnglish || C.hideNativeCaptions || C.wordLookup);
   }
 
+  function renderControlBar(state, isCompact) {
+    if (!ctrlBar) return false;
+    const showCtrl = !!(
+      state.enabled &&
+      C.showControlBar !== false &&
+      state.video &&
+      !isCompact
+    );
+
+    const loop = state.loop || {};
+    const loopLabel = !loop.active
+      ? "🔁"
+      : loop.infinite
+      ? "🔁 ∞"
+      : `🔁 ${loop.remaining}/${loop.total}`;
+    const shadowLabel = state.shadowPaused ? "⏸ Tiếp" : "🗣";
+    const bmLabel = state.bookmarkedCurrent ? "★" : "🔖";
+    const rate = Number(state.playbackRate) || 1;
+    const rateLabel = (Math.round(rate * 100) / 100) + "x";
+    const transcriptOpen = !!(
+      ME.transcriptPanel &&
+      ME.transcriptPanel.isOpen &&
+      ME.transcriptPanel.isOpen()
+    );
+
+    const key = [
+      showCtrl ? 1 : 0,
+      loopLabel,
+      C.shadowingMode ? 1 : 0,
+      state.shadowPaused ? 1 : 0,
+      bmLabel,
+      C.showEnglish ? 1 : 0,
+      C.showVietnamese ? 1 : 0,
+      rateLabel,
+      transcriptOpen ? 1 : 0,
+    ].join("|");
+
+    if (lastRender.ctrlKey === key) return showCtrl;
+    lastRender.ctrlKey = key;
+
+    ctrlBar.style.display = showCtrl ? "inline-flex" : "none";
+    ctrlBar.classList.toggle("pinned", !!(loop.active || state.shadowPaused || transcriptOpen));
+
+    if (ctrlBtns["repeat-subtitle"]) {
+      ctrlBtns["repeat-subtitle"].textContent = loopLabel;
+      ctrlBtns["repeat-subtitle"].classList.toggle("on", !!loop.active);
+    }
+    if (ctrlBtns["toggle-shadowing"]) {
+      ctrlBtns["toggle-shadowing"].textContent = shadowLabel;
+      ctrlBtns["toggle-shadowing"].classList.toggle("on", !!C.shadowingMode && !state.shadowPaused);
+      ctrlBtns["toggle-shadowing"].classList.toggle("warn", !!state.shadowPaused);
+    }
+    if (ctrlBtns["bookmark-subtitle"]) {
+      ctrlBtns["bookmark-subtitle"].textContent = bmLabel;
+      ctrlBtns["bookmark-subtitle"].classList.toggle("on", !!state.bookmarkedCurrent);
+    }
+    if (ctrlBtns["toggle-english"]) {
+      ctrlBtns["toggle-english"].classList.toggle("on", !!C.showEnglish);
+      ctrlBtns["toggle-english"].classList.toggle("off", !C.showEnglish);
+    }
+    if (ctrlBtns["toggle-vietnamese"]) {
+      ctrlBtns["toggle-vietnamese"].classList.toggle("on", !!C.showVietnamese);
+      ctrlBtns["toggle-vietnamese"].classList.toggle("off", !C.showVietnamese);
+    }
+    if (ctrlBtns["cycle-speed"]) {
+      ctrlBtns["cycle-speed"].textContent = rateLabel;
+      ctrlBtns["cycle-speed"].classList.toggle("on", Math.abs(rate - 1) > 0.03);
+    }
+    if (ctrlBtns["toggle-transcript"]) {
+      ctrlBtns["toggle-transcript"].classList.toggle("on", transcriptOpen);
+    }
+
+    return showCtrl;
+  }
+
   function render(state) {
     if (!box) return;
     const showEn = drawEnglish(state);
     const showVi = !!(state.enabled && C.showVietnamese);
     const enText = showEn ? state.currentText || "" : "";
     const viText = showVi ? state.viText || "" : "";
-    const visible = !!(state.enabled && (enText || viText));
+    const textVisible = !!(state.enabled && (enText || viText));
     const lookupActive = !!(C.wordLookup && showEn && enText);
 
     if (lastRender.lookup !== lookupActive) {
@@ -152,27 +291,36 @@
       viEl.style.display = showVi ? "block" : "none";
       lastRender.showVi = showVi;
     }
-    if (lastRender.visible !== visible) {
-      box.style.display = visible ? "block" : "none";
-      lastRender.visible = visible;
+    if (lastRender.visible !== textVisible) {
+      box.style.display = textVisible ? "block" : "none";
+      lastRender.visible = textVisible;
     }
 
-    if (visible) ensureMounted();
+    const ctrlVisible = renderControlBar(state, !!lastPos.compact);
+    const anyVisible = textVisible || ctrlVisible;
+
+    if (stack) {
+      stack.style.display = anyVisible ? "flex" : "none";
+    }
+
+    if (anyVisible) ensureMounted();
     else lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
   }
 
   function setSavedWords(keys) {
     savedWords = new Set(
-      (Array.isArray(keys) ? keys : []).map((k) => String(k || "").trim().toLowerCase()).filter(Boolean)
+      (Array.isArray(keys) ? keys : [])
+        .map((k) => String(k || "").trim().toLowerCase())
+        .filter(Boolean)
     );
-    // Vẽ lại dòng EN ngay để cập nhật màu các từ đã lưu/bỏ lưu.
     if (enEl && lastRender.en && C.wordLookup && ME.words && ME.words.tokenize) {
       enEl.replaceChildren(ME.words.tokenize(lastRender.en, savedWords));
     }
   }
 
   function position() {
-    if (!box || box.style.display !== "block") return;
+    const targetEl = stack || box;
+    if (!targetEl || targetEl.style.display === "none") return;
     const a = adapter.anchor();
     if (!a) return;
 
@@ -199,21 +347,25 @@
       bottom = Math.round(window.innerHeight - a.y + margin) + "px";
     }
 
+    const compactChanged = compact !== lastPos.compact;
     if (
       left === lastPos.left &&
       top === lastPos.top &&
       bottom === lastPos.bottom &&
       maxWidth === lastPos.maxWidth &&
-      compact === lastPos.compact
+      !compactChanged
     ) {
       return;
     }
     lastPos = { left, top, bottom, maxWidth, compact };
-    box.style.left = left;
-    box.style.top = top;
-    box.style.bottom = bottom;
+    targetEl.style.left = left;
+    targetEl.style.top = top;
+    targetEl.style.bottom = bottom;
     box.style.maxWidth = maxWidth;
     box.classList.toggle("compact", compact);
+    if (compactChanged && ME.engine && ME.engine.state) {
+      renderControlBar(ME.engine.state, compact);
+    }
   }
 
   function toast(text, ms = 6000) {

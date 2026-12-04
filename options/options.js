@@ -15,6 +15,9 @@
     "wordLookup",
     "autoPause",
     "autoResume",
+    "showControlBar",
+    "shadowingMode",
+    "loopCount",
     "mergeSubtitles",
     "protectProperNouns",
     "position",
@@ -57,6 +60,9 @@
       wordLookup: $("wordLookup").checked,
       autoPause: $("autoPause").checked,
       autoResume: $("autoResume").checked,
+      showControlBar: $("showControlBar").checked,
+      shadowingMode: $("shadowingMode").checked,
+      loopCount: Number($("loopCount").value),
       mergeSubtitles: $("mergeSubtitles").checked,
       protectProperNouns: $("protectProperNouns").checked,
       position: $("position").value,
@@ -81,6 +87,9 @@
     $("wordLookup").checked = !!s.wordLookup;
     $("autoPause").checked = !!s.autoPause;
     $("autoResume").checked = !!s.autoResume;
+    $("showControlBar").checked = !!s.showControlBar;
+    $("shadowingMode").checked = !!s.shadowingMode;
+    $("loopCount").value = s.loopCount;
     $("mergeSubtitles").checked = !!s.mergeSubtitles;
     $("protectProperNouns").checked = !!s.protectProperNouns;
     $("position").value = s.position;

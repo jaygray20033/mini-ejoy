@@ -21,6 +21,7 @@
       }
     }
     ME.engine.start(adapter);
+    if (ME.transcriptPanel) ME.transcriptPanel.init(adapter);
     ME.playerControls.init({ onToggle: () => ME.engine.toggle() });
     ME.wordPopup.init(adapter);
   } catch (e) {

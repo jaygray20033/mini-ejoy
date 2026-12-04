@@ -1,26 +1,71 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><title>Mini Ejoy</title>
 <style>
-  body{font:14px system-ui,"Segoe UI",Arial,sans-serif;width:280px;margin:14px;color:#222}
-  h3{margin:0 0 4px;font-size:17px}
-  .ver{color:#6b7280;font-size:12.5px;margin:0 0 10px}
-  p{margin:8px 0}
-  small{color:#666;line-height:1.4;display:block}
-  .btns{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-  button{width:100%;padding:9px 12px;border:1px solid #e2e4ec;border-radius:8px;
-    background:#f7f8fc;color:#1f2330;font:600 13.5px system-ui,Arial,sans-serif;cursor:pointer}
-  button.primary{background:#6a4cff;border-color:#6a4cff;color:#fff}
-  button:hover{filter:brightness(.98)}
+  :root{--brand:#6a4cff;--line:#e6e8f0;--text:#1f2330;--muted:#6b7280}
+  *{box-sizing:border-box}
+  body{font:13.5px/1.4 system-ui,"Segoe UI",Arial,sans-serif;width:310px;margin:0;padding:14px;color:var(--text);background:#fff}
+  .head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+  h3{margin:0;font-size:16.5px}
+  .ver{color:var(--muted);font-size:12px}
+  .stats{font-size:12.5px;color:var(--muted);padding:6px 10px;background:#f6f7fb;border-radius:8px;margin-bottom:8px}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)}
+  .row:first-of-type{border-top:0}
+  .row span{font-weight:500}
+  input[type="checkbox"]{appearance:none;width:38px;height:22px;border-radius:999px;background:#d7d9e2;position:relative;cursor:pointer;transition:background .15s;margin:0}
+  input[type="checkbox"]::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+  input[type="checkbox"]:checked{background:var(--brand)}
+  input[type="checkbox"]:checked::after{transform:translateX(16px)}
+  select{font:inherit;font-size:12.5px;padding:4px 8px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--text)}
+  .keys{margin-top:8px;padding:7px 9px;background:#f8f9fc;border:1px solid var(--line);border-radius:8px;font-size:11.5px;color:#4b5268;display:grid;grid-template-columns:1fr 1fr;gap:3px 8px}
+  kbd{background:#eef0f6;border:1px solid #dcdfe9;border-radius:4px;padding:0 4px;font:600 10.5px system-ui,sans-serif;color:#2b3044}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+  button{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#f7f8fc;color:var(--text);font:600 12.5px system-ui,Arial,sans-serif;cursor:pointer}
+  button.full{grid-column:1 / -1}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  button:hover{filter:brightness(.97)}
   button.primary:hover{filter:brightness(1.06)}
 </style>
 </head><body>
-<h3>Mini Ejoy</h3>
-<p class="ver">Phiên bản <span id="ver"></span> · Đã lưu <b id="vocabCount">0</b> từ</p>
-<p><b>Alt + T</b> bật/tắt phụ đề khi đang xem video.</p>
-<small>Rê/click từ tiếng Anh trên phụ đề để tra nghĩa, nghe phát âm, lưu từ hoặc chặn dịch tên riêng.</small>
-<div class="btns">
-  <button id="openVocab" type="button">📚 Mở Sổ từ vựng</button>
-  <button id="openOptions" class="primary" type="button">⚙️ Mở cài đặt &amp; Gemini / Glossary</button>
+<div class="head">
+  <h3>Mini Ejoy</h3>
+  <span class="ver">v<span id="ver"></span></span>
 </div>
+
+<div class="stats">
+  Đã lưu <b id="vocabCount">0</b> từ vựng · <b id="bmCount">0</b> câu bookmark
+</div>
+
+<div class="toggles">
+  <label class="row"><span>Hiện dòng tiếng Anh</span><input type="checkbox" id="showEnglish"></label>
+  <label class="row"><span>Hiện dòng tiếng Việt</span><input type="checkbox" id="showVietnamese"></label>
+  <label class="row"><span>Auto-pause khi tra từ</span><input type="checkbox" id="autoPause"></label>
+  <label class="row"><span>Shadowing (dừng cuối câu)</span><input type="checkbox" id="shadowingMode"></label>
+  <label class="row">
+    <span>Engine dịch</span>
+    <select id="translateEngine">
+      <option value="auto">Tự động</option>
+      <option value="gemini">Gemini AI</option>
+      <option value="google">Google</option>
+      <option value="mymemory">MyMemory</option>
+    </select>
+  </label>
+</div>
+
+<div class="keys">
+  <span><kbd>Alt+,</kbd> / <kbd>.</kbd> Câu trước/sau</span>
+  <span><kbd>Alt+R</kbd> Lặp câu</span>
+  <span><kbd>Alt+S</kbd> Shadowing</span>
+  <span><kbd>Alt+B</kbd> Bookmark</span>
+  <span><kbd>Alt+H</kbd> Transcript</span>
+  <span><kbd>Alt+T</kbd> Ẩn/hiện tất cả</span>
+</div>
+
+<div class="btns">
+  <button id="toggleTranscript" type="button">📜 Transcript</button>
+  <button id="openVocab" type="button">📚 Sổ từ &amp; Câu</button>
+  <button id="openOptions" class="primary full" type="button">⚙️ Cài đặt giao diện, Gemini &amp; Glossary</button>
+</div>
+
+<script src="../lib/settings-schema.js"></script>
 <script src="popup.js"></script>
 </body></html>

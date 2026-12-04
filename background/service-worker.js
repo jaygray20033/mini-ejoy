@@ -1,4 +1,5 @@
-// Chạy nền: nhận yêu cầu từ trang & Options (dịch đơn/lô, Gemini key, Glossary, từ điển, sổ từ IndexedDB, fetch VTT).
+// Chạy nền: nhận yêu cầu từ trang & Options (dịch đơn/lô, Gemini key, Glossary, từ điển,
+// sổ từ & bookmark IndexedDB, fetch VTT, chuyển tiếp phím tắt manifest.commands).
 import {
   translate,
   translateBatch,
@@ -20,6 +21,9 @@ import {
   vocabList,
   vocabKeys,
   vocabClear,
+  bookmarkSave,
+  bookmarkRemove,
+  bookmarkList,
 } from "../lib/vocab-db.js";
 
 async function fetchText(url) {
@@ -33,6 +37,19 @@ async function fetchText(url) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Phím tắt toàn cục khai báo trong manifest.commands -> gửi vào tab đang xem video.
+if (chrome.commands && chrome.commands.onCommand) {
+  chrome.commands.onCommand.addListener(async (command) => {
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tabs || !tabs[0] || tabs[0].id == null) return;
+      chrome.tabs.sendMessage(tabs[0].id, { type: "player-command", command }).catch(() => {});
+    } catch (e) {
+      /* bỏ qua nếu tab không nạp content script */
+    }
+  });
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -98,6 +115,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "vocab-clear":
         await vocabClear();
         return { ok: true };
+
+      case "bookmark-save":
+        return { ok: true, item: await bookmarkSave(msg.item) };
+      case "bookmark-remove":
+        await bookmarkRemove({
+          id: msg.id,
+          sentence_en: msg.sentence_en,
+          courseUrl: msg.courseUrl,
+        });
+        return { ok: true, ...(await vocabKeys()) };
+      case "bookmark-list":
+        return { ok: true, items: await bookmarkList() };
 
       case "fetch-vtt":
         return { ok: true, text: await fetchText(msg.url) };
