@@ -5,12 +5,16 @@
   const d = S.DEFAULTS;
 
   ME.sites = ME.sites || {};
+  ME.detectors = ME.detectors || {};
   ME.config = {
-    targetLang: "vi",
+    sourceLang: d.sourceLang || "en",
+    targetLang: d.targetLang || "vi",
     translateEngine: d.translateEngine,
     geminiModel: d.geminiModel,
-    showEnglish: d.showEnglish,
+    showOriginal: d.showOriginal !== false,
+    showEnglish: d.showOriginal !== false,
     showVietnamese: d.showVietnamese,
+    showReading: d.showReading !== false,
     hideNativeCaptions: d.hideNativeCaptions,
     mergeSubtitles: d.mergeSubtitles,
     protectProperNouns: d.protectProperNouns,

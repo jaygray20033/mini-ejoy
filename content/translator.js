@@ -38,10 +38,29 @@
     /* bỏ qua */
   }
 
-  function currentPayloadOptions(context) {
+  function effectiveFromLang(sampleText = "") {
+    if (ME.engine && ME.engine.getEffectiveSourceLang) {
+      return ME.engine.getEffectiveSourceLang(sampleText);
+    }
+    const raw = (ME.config && ME.config.sourceLang) || "en";
+    if (window.MiniEjoyLangs && window.MiniEjoyLangs.toTranslateLangCode) {
+      return window.MiniEjoyLangs.toTranslateLangCode(raw, false);
+    }
+    return raw;
+  }
+
+  function effectiveToLang() {
+    const raw = (ME.config && ME.config.targetLang) || "vi";
+    if (window.MiniEjoyLangs && window.MiniEjoyLangs.toTranslateLangCode) {
+      return window.MiniEjoyLangs.toTranslateLangCode(raw, true);
+    }
+    return raw;
+  }
+
+  function currentPayloadOptions(context, sampleText = "") {
     return {
-      from: "en",
-      to: ME.config.targetLang || "vi",
+      from: effectiveFromLang(sampleText),
+      to: effectiveToLang(),
       engine: ME.config.translateEngine || "auto",
       geminiModel: ME.config.geminiModel || "gemini-2.5-flash",
       protectProperNouns: !!ME.config.protectProperNouns,
@@ -50,8 +69,8 @@
   }
 
   function cacheKey(text) {
-    const from = "en";
-    const to = ME.config.targetLang || "vi";
+    const from = effectiveFromLang(text);
+    const to = effectiveToLang();
     const engine = ME.config.translateEngine || "auto";
     const model = engine === "gemini" || engine === "auto" ? ME.config.geminiModel || "" : "";
     const pn = ME.config.protectProperNouns ? "1" : "0";
@@ -64,7 +83,7 @@
   }
 
   function sendSingle(text, key, context) {
-    const opts = currentPayloadOptions(context);
+    const opts = currentPayloadOptions(context, text);
     return new Promise((resolve) => {
       let settled = false;
       const finish = (value) => {

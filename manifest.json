@@ -1,18 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "Mini Ejoy (Udemy + Coursera + YouTube)",
-  "version": "0.9.5",
-  "description": "Phụ đề song ngữ Anh - Việt, tra từ, giải thích AI, điều khiển học tập & sổ từ cho Udemy, Coursera và YouTube.",
-  "permissions": ["storage"],
+  "name": "Mini Ejoy – Universal Bilingual Subtitles & AI",
+  "version": "1.0.0",
+  "description": "Phụ đề song ngữ đa ngôn ngữ (Anh/Nhật/Trung/Hàn → Việt), tự dò mọi trang video, chọn phụ đề bằng chuột, tra từ, AI Plus & sổ từ Leitner.",
+  "permissions": ["storage", "scripting", "activeTab"],
   "host_permissions": [
     "https://*.udemy.com/*",
     "https://*.udemybusiness.com/*",
     "https://*.coursera.org/*",
     "https://www.youtube.com/*",
+    "https://*.bilibili.com/*",
     "https://translate.googleapis.com/*",
     "https://api.mymemory.translated.net/*",
     "https://api.dictionaryapi.dev/*",
+    "https://jisho.org/*",
+    "https://*.wiktionary.org/*",
     "https://generativelanguage.googleapis.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "background": { "service_worker": "background/service-worker.js", "type": "module" },
   "content_scripts": [
@@ -21,9 +28,11 @@
         "https://*.udemy.com/*",
         "https://*.udemybusiness.com/*",
         "https://*.coursera.org/*",
-        "https://www.youtube.com/*"
+        "https://www.youtube.com/*",
+        "https://*.bilibili.com/*"
       ],
       "js": [
+        "lib/languages.js",
         "lib/settings-schema.js",
         "content/config.js",
         "lib/cache.js",
@@ -34,6 +43,14 @@
         "content/sites/udemy.js",
         "content/sites/coursera.js",
         "content/sites/youtube.js",
+        "content/detectors/saved-rule.js",
+        "content/detectors/presets.js",
+        "content/detectors/text-tracks.js",
+        "content/detectors/vtt-track.js",
+        "content/detectors/dom-heuristic.js",
+        "content/detectors/subtitle-file.js",
+        "content/picker.js",
+        "content/report.js",
         "content/word-utils.js",
         "content/overlay.js",
         "content/translator.js",
@@ -73,10 +90,10 @@
       "description": "Bật/tắt toàn bộ phụ đề Mini Ejoy"
     },
     "toggle-english": {
-      "description": "Bật/tắt dòng phụ đề tiếng Anh"
+      "description": "Bật/tắt dòng phụ đề ngôn ngữ gốc"
     },
     "toggle-vietnamese": {
-      "description": "Bật/tắt dòng phụ đề tiếng Việt"
+      "description": "Bật/tắt dòng phụ đề bản dịch"
     },
     "toggle-autopause": {
       "description": "Bật/tắt Auto-pause khi tra từ"

@@ -67,7 +67,18 @@
       if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
       window.speechSynthesis.cancel();
       const u = new window.SpeechSynthesisUtterance(String(text || ""));
-      u.lang = "en-US";
+      const langCode =
+        (ME.engine && ME.engine.getEffectiveSourceLang && ME.engine.getEffectiveSourceLang(text)) ||
+        C.sourceLang ||
+        "en";
+      if (window.MiniEjoyLangs && window.MiniEjoyLangs.pickSpeechVoice) {
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const picked = window.MiniEjoyLangs.pickSpeechVoice(voices, langCode);
+        u.lang = picked.langTag || "en-US";
+        if (picked.voice) u.voice = picked.voice;
+      } else {
+        u.lang = "en-US";
+      }
       u.rate = 0.92;
       window.speechSynthesis.speak(u);
     } catch (e) {}
@@ -324,9 +335,17 @@
     renderLoading("⏳ Đang phân tích cấu trúc ngữ pháp & ngữ cảnh…");
 
     const pageCtx = ME.util.getPageContext ? ME.util.getPageContext() : {};
+    const fromLang =
+      (ME.engine &&
+        ME.engine.getEffectiveSourceLang &&
+        ME.engine.getEffectiveSourceLang(ctxInfo.sentence)) ||
+      C.sourceLang ||
+      "en";
     const res = await sendMsg({
       type: "ai-explain-sentence",
       sentence: ctxInfo.sentence,
+      from: fromLang,
+      to: C.targetLang || "vi",
       surroundingBefore: ctxInfo.before,
       surroundingAfter: ctxInfo.after,
       courseTitle: pageCtx.courseTitle || "",

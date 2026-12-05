@@ -7,11 +7,16 @@
   const I18N = window.MiniEjoyI18n;
   const KEY = S.STORAGE_KEY;
   const GLOSSARY_KEY = "miniEjoyGlossaryV1";
+  const SITE_RULES_KEY = "miniEjoySiteRulesV1";
+  const CUSTOM_SITES_KEY = "miniEjoyCustomSitesV1";
 
   const $ = (id) => document.getElementById(id);
   const FIELDS = [
-    "showEnglish",
+    "sourceLang",
+    "targetLang",
+    "showOriginal",
     "showVietnamese",
+    "showReading",
     "hideNativeCaptions",
     "wordLookup",
     "autoPause",
@@ -41,6 +46,8 @@
   let area = "sync";
   let current = S.normalize(null);
   let glossaryEntries = [];
+  let siteRulesMap = {};
+  let customSitesList = [];
   let saveTimer = 0;
   let statusTimer = 0;
   let wipeArmed = false;
@@ -59,9 +66,14 @@
   }
 
   function readForm() {
+    const showOrig = $("showOriginal").checked;
     return S.sanitizePatch({
-      showEnglish: $("showEnglish").checked,
+      sourceLang: $("sourceLang").value,
+      targetLang: $("targetLang").value,
+      showOriginal: showOrig,
+      showEnglish: showOrig,
       showVietnamese: $("showVietnamese").checked,
+      showReading: $("showReading").checked,
       hideNativeCaptions: $("hideNativeCaptions").checked,
       wordLookup: $("wordLookup").checked,
       autoPause: $("autoPause").checked,
@@ -90,8 +102,12 @@
   }
 
   function applyForm(s) {
-    $("showEnglish").checked = !!s.showEnglish;
+    const showOrig = s.showOriginal != null ? !!s.showOriginal : !!s.showEnglish;
+    $("sourceLang").value = s.sourceLang || "en";
+    $("targetLang").value = s.targetLang || "vi";
+    $("showOriginal").checked = showOrig;
     $("showVietnamese").checked = !!s.showVietnamese;
+    $("showReading").checked = s.showReading !== false;
     $("hideNativeCaptions").checked = !!s.hideNativeCaptions;
     $("wordLookup").checked = !!s.wordLookup;
     $("autoPause").checked = !!s.autoPause;
@@ -142,9 +158,35 @@
     box.style.setProperty("--pv-bg-alpha", String(s.bgOpacity));
     box.style.setProperty("--pv-max-width", s.maxWidth + "px");
 
-    $("previewEn").style.display = s.showEnglish ? "block" : "none";
+    const previewSamples = {
+      ja: {
+        reading: "にほんご を べんきょう して います · nihongo o benkyou shite imasu",
+        orig: "日本語を勉強しています。",
+        vi: "Tôi đang học tiếng Nhật.",
+      },
+      zh: {
+        reading: "wǒ men zhèng zài xué xí zhōng wén",
+        orig: "我们正在学习中文。",
+        vi: "Chúng tôi đang học tiếng Trung.",
+      },
+      en: {
+        reading: "",
+        orig: "In South Africa, we eat bunny chow while learning Docker.",
+        vi: "Ở Nam Phi, chúng tôi ăn bunny chow trong lúc học Docker.",
+      },
+    };
+    const sample = previewSamples[s.sourceLang] || previewSamples.en;
+    $("previewEn").textContent = sample.orig;
+    $("previewVi").textContent = sample.vi;
+    if ($("previewReading")) {
+      $("previewReading").textContent = sample.reading;
+      $("previewReading").style.display =
+        s.showOriginal && s.showReading && sample.reading ? "block" : "none";
+    }
+
+    $("previewEn").style.display = s.showOriginal ? "block" : "none";
     $("previewVi").style.display = s.showVietnamese ? "block" : "none";
-    box.style.visibility = s.showEnglish || s.showVietnamese ? "visible" : "hidden";
+    box.style.visibility = s.showOriginal || s.showVietnamese ? "visible" : "hidden";
   }
 
   async function loadStored() {
@@ -371,6 +413,12 @@
         sc.textContent = item.scope;
         left.appendChild(sc);
       }
+      if (item.langPair) {
+        const lp = document.createElement("span");
+        lp.className = "g-scope";
+        lp.textContent = item.langPair.toUpperCase();
+        left.appendChild(lp);
+      }
 
       const del = document.createElement("button");
       del.type = "button";
@@ -403,6 +451,7 @@
     const mode = $("gMode").value === "map" ? "map" : "keep";
     const target = $("gTarget").value.trim();
     const scope = $("gScope").value.trim();
+    const langPair = $("gLangPair") ? $("gLangPair").value : "";
 
     if (!source) {
       setStatus("Hãy nhập thuật ngữ gốc", "err");
@@ -415,7 +464,7 @@
 
     const res = await send({
       type: "glossary-upsert",
-      entry: { source, mode, target: mode === "map" ? target : "", scope },
+      entry: { source, mode, target: mode === "map" ? target : "", scope, langPair },
     });
     if (res && res.ok) {
       glossaryEntries = res.entries || [];
@@ -459,6 +508,221 @@
       }
     };
     reader.readAsText(file, "utf-8");
+  }
+
+  // --- Quản lý Quy tắc phụ đề theo trang (Site Rules - Phase 10B) & Trang đã bật (Phase 10D) ---
+  function renderSiteRules() {
+    const wrap = $("siteRulesList");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    const entries = Object.values(siteRulesMap || {}).sort((a, b) =>
+      String(a.host).localeCompare(String(b.host))
+    );
+    if (!entries.length) {
+      const empty = document.createElement("div");
+      empty.className = "g-item";
+      empty.style.color = "var(--muted)";
+      empty.textContent = "Chưa có quy tắc riêng nào — bạn có thể bấm 🎯 Chọn phụ đề trên Popup khi xem video.";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    for (const rule of entries) {
+      const row = document.createElement("div");
+      row.className = "g-item";
+
+      const left = document.createElement("div");
+      const hostEl = document.createElement("b");
+      hostEl.textContent = rule.host;
+      left.appendChild(hostEl);
+      left.appendChild(document.createTextNode(" → "));
+      const codeEl = document.createElement("code");
+      codeEl.textContent = rule.selector;
+      left.appendChild(codeEl);
+
+      if (rule.sourceLang) {
+        const lp = document.createElement("span");
+        lp.className = "g-scope";
+        lp.textContent = "lang: " + rule.sourceLang;
+        left.appendChild(lp);
+      }
+
+      const right = document.createElement("div");
+      right.style.display = "flex";
+      right.style.gap = "6px";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "g-del";
+      editBtn.textContent = "✏️ Sửa";
+      editBtn.addEventListener("click", () => {
+        $("srHost").value = rule.host;
+        $("srSelector").value = rule.selector;
+        $("srAnchor").value = rule.anchorMode || "above";
+        $("srLang").value = rule.sourceLang || "";
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "g-del";
+      delBtn.textContent = "Xoá";
+      delBtn.addEventListener("click", async () => {
+        const res = await send({ type: "site-rules-remove", host: rule.host });
+        if (res && res.ok) {
+          siteRulesMap = res.rules || {};
+          renderSiteRules();
+          setStatus(`Đã xoá quy tắc của ${rule.host}`, "ok");
+        }
+      });
+
+      right.append(editBtn, delBtn);
+      row.append(left, right);
+      wrap.appendChild(row);
+    }
+  }
+
+  async function loadSiteRules() {
+    const res = await send({ type: "site-rules-get" });
+    if (res && res.ok) {
+      siteRulesMap = res.rules || {};
+      renderSiteRules();
+    }
+  }
+
+  async function saveSiteRuleFromForm() {
+    const host = $("srHost").value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    const selector = $("srSelector").value.trim();
+    const anchorMode = $("srAnchor").value || "above";
+    const sourceLang = $("srLang").value || "";
+    if (!host || !selector) {
+      setStatus("Hãy nhập đủ tên miền và CSS selector", "err");
+      return;
+    }
+    const existing = siteRulesMap[host.replace(/^www\./, "")] || {};
+    const res = await send({
+      type: "site-rules-save",
+      rule: {
+        ...existing,
+        host,
+        selector,
+        anchorMode,
+        sourceLang,
+        hideNative: existing.hideNative !== false,
+      },
+    });
+    if (res && res.ok) {
+      siteRulesMap = res.rules || {};
+      $("srHost").value = "";
+      $("srSelector").value = "";
+      renderSiteRules();
+      setStatus(`Đã lưu quy tắc cho ${host}`, "ok");
+    }
+  }
+
+  function exportSiteRules() {
+    const blob = new Blob([JSON.stringify(siteRulesMap, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mini-ejoy-site-rules.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function importSiteRulesFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "{}"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("File JSON quy tắc phải là object theo tên miền");
+        }
+        const merged = { ...siteRulesMap, ...parsed };
+        const res = await send({ type: "site-rules-replace", rules: merged });
+        if (res && res.ok) {
+          siteRulesMap = res.rules || {};
+          renderSiteRules();
+          setStatus(`Đã nhập ${Object.keys(siteRulesMap).length} quy tắc trang`, "ok");
+        }
+      } catch (e) {
+        setStatus("File JSON quy tắc trang không hợp lệ", "err");
+      }
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  function renderCustomSites() {
+    const wrap = $("customSitesList");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    if (!customSitesList.length) {
+      const empty = document.createElement("div");
+      empty.className = "g-item";
+      empty.style.color = "var(--muted)";
+      empty.textContent = "Chưa có trang tự bật thêm nào.";
+      wrap.appendChild(empty);
+      return;
+    }
+    for (const origin of customSitesList) {
+      const row = document.createElement("div");
+      row.className = "g-item";
+      const code = document.createElement("code");
+      code.textContent = origin;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "g-del";
+      btn.textContent = "Gỡ quyền";
+      btn.addEventListener("click", async () => {
+        const res = await send({ type: "custom-site-remove", origin });
+        if (res && res.ok) {
+          customSitesList = res.sites || [];
+          renderCustomSites();
+          setStatus(`Đã gỡ ${origin}`, "ok");
+        }
+      });
+      row.append(code, btn);
+      wrap.appendChild(row);
+    }
+  }
+
+  async function loadCustomSites() {
+    const res = await send({ type: "custom-sites-list" });
+    if (res && res.ok) {
+      customSitesList = res.sites || [];
+      renderCustomSites();
+    }
+  }
+
+  async function addCustomSiteFromForm() {
+    let raw = $("csOriginInput").value.trim();
+    if (!raw) {
+      setStatus("Hãy nhập URL hoặc tên miền cần bật", "err");
+      return;
+    }
+    if (!/^https?:\/\//i.test(raw)) raw = "https://" + raw;
+    try {
+      const u = new URL(raw);
+      const pattern = `${u.protocol}//${u.hostname}/*`;
+      if (chrome.permissions && chrome.permissions.request) {
+        const granted = await chrome.permissions.request({ origins: [pattern] });
+        if (!granted) {
+          setStatus("Bạn đã huỷ cấp quyền truy cập tên miền này", "err");
+          return;
+        }
+      }
+      const res = await send({ type: "custom-site-enable", origins: [pattern] });
+      if (res && res.ok) {
+        customSitesList = res.sites || [];
+        $("csOriginInput").value = "";
+        renderCustomSites();
+        setStatus(`Đã cấp quyền và bật Mini Ejoy cho ${pattern}`, "ok");
+      }
+    } catch (e) {
+      setStatus("Tên miền không hợp lệ", "err");
+    }
   }
 
   async function resetDefaults() {
@@ -517,6 +781,14 @@
     });
 
     $("clearCache").addEventListener("click", clearCache);
+    $("srSaveBtn").addEventListener("click", saveSiteRuleFromForm);
+    $("srExport").addEventListener("click", exportSiteRules);
+    $("srImportBtn").addEventListener("click", () => $("srImportFile").click());
+    $("srImportFile").addEventListener("change", (e) => {
+      importSiteRulesFile(e.target.files && e.target.files[0]);
+      e.target.value = "";
+    });
+    $("csAddBtn").addEventListener("click", addCustomSiteFromForm);
     $("resetDefaults").addEventListener("click", resetDefaults);
     $("wipeAllData").addEventListener("click", async () => {
       const btn = $("wipeAllData");
@@ -543,7 +815,13 @@
       current = S.normalize(null);
       applyForm(current);
       await persist(current);
-      await Promise.all([refreshGeminiKeyStatus(), loadGlossary(), refreshCache()]);
+      await Promise.all([
+        refreshGeminiKeyStatus(),
+        loadGlossary(),
+        loadSiteRules(),
+        loadCustomSites(),
+        refreshCache(),
+      ]);
       setStatus(
         res && res.ok
           ? I18N
@@ -559,6 +837,14 @@
         glossaryEntries = changes[GLOSSARY_KEY].newValue || [];
         renderGlossary();
       }
+      if (name === "local" && changes[SITE_RULES_KEY]) {
+        siteRulesMap = changes[SITE_RULES_KEY].newValue || {};
+        renderSiteRules();
+      }
+      if (name === "local" && changes[CUSTOM_SITES_KEY]) {
+        customSitesList = changes[CUSTOM_SITES_KEY].newValue || [];
+        renderCustomSites();
+      }
       if ((name !== "sync" && name !== "local") || !changes[KEY]) return;
       const next = S.normalize(changes[KEY].newValue);
       if (JSON.stringify(next) === JSON.stringify(current)) return;
@@ -569,6 +855,8 @@
 
     refreshGeminiKeyStatus();
     loadGlossary();
+    loadSiteRules();
+    loadCustomSites();
     refreshCache();
   }
 

@@ -134,9 +134,12 @@
     };
   }
 
-  function formatIpa(phonetic) {
+  function formatIpa(phonetic, data) {
     const p = String(phonetic || "").trim();
     if (!p) return "";
+    // Với tiếng Nhật/Trung/Hàn (Kana, Romaji, Pinyin, Hán-Việt), giữ nguyên không bọc dấu /.../ của IPA.
+    if (data && data.lang && data.lang !== "en") return p;
+    if (/[\u3040-\u30ff\u4e00-\u9fff]|·|Hán-Việt/i.test(p)) return p;
     return /^\/.*\/$/.test(p) ? p : `/${p.replace(/^\/|\/$/g, "")}/`;
   }
 
@@ -175,15 +178,20 @@
       return frag;
     }
     const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const hasCjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(needle);
     let re;
-    try {
-      re = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu");
-    } catch (e) {
+    if (hasCjk) {
+      re = new RegExp(escaped, "giu");
+    } else {
       try {
-        re = new RegExp(escaped, "gi");
-      } catch (e2) {
-        frag.appendChild(document.createTextNode(source));
-        return frag;
+        re = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu");
+      } catch (e) {
+        try {
+          re = new RegExp(escaped, "gi");
+        } catch (e2) {
+          frag.appendChild(document.createTextNode(source));
+          return frag;
+        }
       }
     }
     let last = 0;
@@ -200,8 +208,16 @@
     return frag;
   }
 
+  function currentSourceLang(sampleText = "") {
+    if (ME.engine && ME.engine.getEffectiveSourceLang) {
+      return ME.engine.getEffectiveSourceLang(sampleText);
+    }
+    return C.sourceLang || "en";
+  }
+
   async function lookup(word) {
-    const res = await sendMsg({ type: "lookup", word }, LOOKUP_TIMEOUT_MS);
+    const lang = currentSourceLang(word);
+    const res = await sendMsg({ type: "lookup", word, lang }, LOOKUP_TIMEOUT_MS);
     return res && res.ok ? res.data || null : null;
   }
 
@@ -232,8 +248,22 @@
     try {
       if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
       window.speechSynthesis.cancel();
+      const langCode =
+        (current && current.data && current.data.lang) || currentSourceLang(text) || "en";
       const u = new window.SpeechSynthesisUtterance(String(text || ""));
-      u.lang = "en-US";
+      if (window.MiniEjoyLangs && window.MiniEjoyLangs.pickSpeechVoice) {
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const picked = window.MiniEjoyLangs.pickSpeechVoice(voices, langCode);
+        u.lang = picked.langTag || "en-US";
+        if (picked.voice) u.voice = picked.voice;
+        if (picked.missingVoice) {
+          showBriefStatus(
+            `⚠️ Máy chưa cài giọng đọc cho ngôn ngữ "${u.lang}" — hãy thêm gói giọng nói trong hệ điều hành.`
+          );
+        }
+      } else {
+        u.lang = "en-US";
+      }
       u.rate = 0.9;
       window.speechSynthesis.speak(u);
     } catch (e) {
@@ -319,7 +349,10 @@
     const item = {
       word: current.text,
       lemma: base,
-      ipa: current.kind === "word" ? formatIpa(current.data && current.data.phonetic) : "",
+      ipa:
+        current.kind === "word"
+          ? formatIpa(current.data && current.data.phonetic, current.data)
+          : "",
       pos: defInfo.pos,
       audio: current.audio || "",
       meaning_vi: meaning,
@@ -403,6 +436,8 @@
         type: "ai-word-context",
         word: current.text,
         sentence,
+        from: currentSourceLang(sentence),
+        to: C.targetLang || "vi",
         surroundingBefore: ctxInfo.before,
         surroundingAfter: ctxInfo.after,
         courseTitle: pageCtx.courseTitle || "",

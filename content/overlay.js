@@ -5,12 +5,14 @@
 (() => {
   const ME = window.MiniEjoy;
   const C = ME.config;
-  let host, shadow, stack, box, enEl, viEl, ctrlBar, toastEl, adapter;
+  let host, shadow, stack, box, readingEl, enEl, viEl, ctrlBar, toastEl, adapter;
   let ctrlBtns = {};
   let lastPos = { left: "", top: "", bottom: "", maxWidth: "", compact: null };
   let lastRender = {
+    reading: null,
     en: null,
     vi: null,
+    showReading: null,
     showEn: null,
     showVi: null,
     visible: null,
@@ -82,14 +84,19 @@
         .box{display:none;width:max-content;box-sizing:border-box;
           max-width:min(90vw,var(--me-max-width,1100px));padding:6px 14px;border-radius:6px;
           background:rgba(0,0,0,var(--me-bg-alpha,.78));text-align:center;
-          font-family:system-ui,Arial,sans-serif;text-shadow:0 1px 2px #000;
-          transition:opacity .12s ease;pointer-events:none;}
+          font-family:system-ui,"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo","Microsoft YaHei","PingFang SC","Noto Sans CJK JP","Malgun Gothic",Arial,sans-serif;
+          text-shadow:0 1px 2px #000;transition:opacity .12s ease;pointer-events:none;}
         .box.interactive{pointer-events:auto;}
         .box.compact{padding:4px 9px;border-radius:5px;}
+        .box.compact .reading{font-size:11px;}
         .box.compact .en{font-size:max(12px,calc(var(--me-en-size,20px) * .68));}
         .box.compact .vi{font-size:max(13px,calc(var(--me-vi-size,22px) * .68));}
+        .reading{display:none;color:#a5f3fc;font-size:max(12px,calc(var(--me-en-size,20px) * .66));
+          font-weight:500;line-height:1.25;margin-bottom:1px;letter-spacing:.2px;
+          pointer-events:none;user-select:none;}
         .en{display:none;color:var(--me-en-color,#fff);font-size:var(--me-en-size,20px);
-          font-weight:var(--me-en-weight,500);line-height:1.35;margin-bottom:2px;
+          font-weight:var(--me-en-weight,500);line-height:1.38;margin-bottom:2px;
+          overflow-wrap:anywhere;line-break:strict;
           pointer-events:none;user-select:none;}
         .en.interactive{pointer-events:auto;user-select:text;cursor:text;}
         .en ::selection,.en::selection{background:rgba(106,76,255,.6);color:#fff}
@@ -123,7 +130,7 @@
       </style>
       <div class="stack">
         <div class="box" role="region" aria-live="polite">
-          <div class="en"></div><div class="vi"></div>
+          <div class="reading"></div><div class="en"></div><div class="vi"></div>
         </div>
         <div class="ctrl-bar" role="toolbar" aria-label="Điều khiển học tập Mini Ejoy">
           <button class="cbtn" data-cmd="prev-subtitle" type="button" title="Câu trước (Alt + ,)">⏮</button>
@@ -144,6 +151,7 @@
 
     stack = shadow.querySelector(".stack");
     box = shadow.querySelector(".box");
+    readingEl = shadow.querySelector(".reading");
     enEl = shadow.querySelector(".en");
     viEl = shadow.querySelector(".vi");
     ctrlBar = shadow.querySelector(".ctrl-bar");
@@ -208,12 +216,17 @@
     }
   }
 
+  function isShowOriginalSettingOn() {
+    return C.showOriginal != null ? !!C.showOriginal : !!C.showEnglish;
+  }
+
   function drawEnglish(state) {
     if (!state.enabled) return false;
-    if (!C.showEnglish) {
-      return !!(state.networkDegraded && adapter && adapter.showEnglish);
+    const adapterDrawsOrig = !!(adapter && (adapter.showOriginal || adapter.showEnglish));
+    if (!isShowOriginalSettingOn()) {
+      return !!(state.networkDegraded && adapterDrawsOrig);
     }
-    return !!(adapter.showEnglish || C.hideNativeCaptions || C.wordLookup);
+    return !!(adapterDrawsOrig || C.hideNativeCaptions || C.wordLookup);
   }
 
   function renderControlBar(state, isCompact) {
@@ -241,14 +254,27 @@
       ME.transcriptPanel.isOpen()
     );
 
+    const origCode = String(
+      (state && state.detectedLang) || C.sourceLang || "en"
+    )
+      .split(/[-_]/)[0]
+      .toUpperCase();
+    const origBtnLabel = origCode && origCode !== "AUTO" ? origCode : "GỐC";
+    const tgtBtnLabel = String(C.targetLang || "vi")
+      .split(/[-_]/)[0]
+      .toUpperCase();
+    const showOrigOn = isShowOriginalSettingOn();
+
     const key = [
       showCtrl ? 1 : 0,
       loopLabel,
       C.shadowingMode ? 1 : 0,
       state.shadowPaused ? 1 : 0,
       bmLabel,
-      C.showEnglish ? 1 : 0,
+      showOrigOn ? 1 : 0,
+      origBtnLabel,
       C.showVietnamese ? 1 : 0,
+      tgtBtnLabel,
       rateLabel,
       transcriptOpen ? 1 : 0,
     ].join("|");
@@ -273,10 +299,12 @@
       ctrlBtns["bookmark-subtitle"].classList.toggle("on", !!state.bookmarkedCurrent);
     }
     if (ctrlBtns["toggle-english"]) {
-      ctrlBtns["toggle-english"].classList.toggle("on", !!C.showEnglish);
-      ctrlBtns["toggle-english"].classList.toggle("off", !C.showEnglish);
+      ctrlBtns["toggle-english"].textContent = origBtnLabel;
+      ctrlBtns["toggle-english"].classList.toggle("on", showOrigOn);
+      ctrlBtns["toggle-english"].classList.toggle("off", !showOrigOn);
     }
     if (ctrlBtns["toggle-vietnamese"]) {
+      ctrlBtns["toggle-vietnamese"].textContent = tgtBtnLabel;
       ctrlBtns["toggle-vietnamese"].classList.toggle("on", !!C.showVietnamese);
       ctrlBtns["toggle-vietnamese"].classList.toggle("off", !C.showVietnamese);
     }
@@ -297,6 +325,9 @@
     const showVi = !!(state.enabled && C.showVietnamese);
     const enText = showEn ? state.currentText || "" : "";
     const viText = showVi ? state.viText || "" : "";
+    const readingText =
+      showEn && C.showReading !== false && state.readingText ? state.readingText : "";
+    const showReading = !!readingText;
     const textVisible = !!(state.enabled && (enText || viText));
     const lookupActive = !!(C.wordLookup && showEn && enText);
 
@@ -307,9 +338,21 @@
       lastRender.en = null;
     }
 
+    if (readingEl) {
+      if (lastRender.reading !== readingText) {
+        readingEl.textContent = readingText;
+        lastRender.reading = readingText;
+      }
+      if (lastRender.showReading !== showReading) {
+        readingEl.style.display = showReading ? "block" : "none";
+        lastRender.showReading = showReading;
+      }
+    }
+
     if (lastRender.en !== enText) {
+      const langHint = (state && state.detectedLang) || C.sourceLang || "auto";
       if (C.wordLookup && ME.words && ME.words.tokenize) {
-        enEl.replaceChildren(ME.words.tokenize(enText, savedWords));
+        enEl.replaceChildren(ME.words.tokenize(enText, savedWords, langHint));
       } else {
         enEl.textContent = enText;
       }

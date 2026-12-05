@@ -45,10 +45,24 @@
     return String((t && t.language) || "").toLowerCase();
   }
 
-  // Chọn track tiếng Anh: ưu tiên track người làm, tránh bản "Auto"/máy dịch.
-  function pickEnglishTrack(video) {
+  // Chọn track phụ đề theo ngôn ngữ nguồn cài đặt (mặc định 'en'; hỗ trợ 'ja', 'zh', 'ko', 'auto'...).
+  function pickTrack(video, desiredSource, targetLang) {
     const v = video || findVideo();
     if (!v || !v.textTracks) return null;
+    const src =
+      desiredSource ||
+      (ME.detectors &&
+        ME.detectors.savedRule &&
+        ME.detectors.savedRule.getSourceLangOverride &&
+        ME.detectors.savedRule.getSourceLangOverride()) ||
+      (ME.config && ME.config.sourceLang) ||
+      "en";
+    const tgt = targetLang || (ME.config && ME.config.targetLang) || "vi";
+
+    if (window.MiniEjoyLangs && window.MiniEjoyLangs.pickBestTrack) {
+      return window.MiniEjoyLangs.pickBestTrack(v.textTracks, src, tgt);
+    }
+
     const tracks = [...v.textTracks].filter((t) => t.kind !== "metadata");
     const english = tracks.filter((t) => /^en/i.test(trackLanguage(t)));
     return (
@@ -60,6 +74,10 @@
       tracks.find((t) => /english/i.test(String(t.label || ""))) ||
       null
     );
+  }
+
+  function pickEnglishTrack(video) {
+    return pickTrack(video);
   }
 
   function activeTrackCues(track) {
@@ -154,6 +172,7 @@
     cleanCue,
     normalizeCue,
     findVideo,
+    pickTrack,
     pickEnglishTrack,
     activeTrackCues,
     allTrackCues,

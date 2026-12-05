@@ -167,7 +167,7 @@
   .test-out.err { display: block; background: #fff5f5; border: 1px solid #fecaca; color: #b91c1c; }
 
   .glossary-form {
-    display: grid; grid-template-columns: 1.3fr 1fr 1.2fr 1fr auto; gap: 8px;
+    display: grid; grid-template-columns: 1.3fr .9fr 1.1fr .9fr .8fr auto; gap: 8px;
     margin-top: 10px; align-items: center;
   }
   @media (max-width: 760px) {
@@ -218,6 +218,7 @@
         <span class="w80"></span><span></span><span class="w65"></span>
       </div>
       <div class="sub-box" id="previewBox" data-position="bottom">
+        <span class="sub-en" id="previewReading" style="display:none;color:#a5f3fc;font-size:13px">nǐ hǎo · nihongo</span>
         <span class="sub-en" id="previewEn">In South Africa, we eat bunny chow while learning Docker.</span>
         <span class="sub-vi" id="previewVi">Ở Nam Phi, chúng tôi ăn bunny chow trong lúc học Docker.</span>
       </div>
@@ -225,14 +226,48 @@
   </section>
 
   <section class="card">
-    <h2 data-i18n="opt.secSub">Phụ đề &amp; Tra từ</h2>
+    <h2 data-i18n="opt.secSub">Ngôn ngữ, Phụ đề &amp; Tra từ</h2>
     <label class="row">
-      <span class="label"><b data-i18n="opt.showEn">Hiện dòng tiếng Anh</b><small data-i18n="opt.showEnSub">Dòng gốc (EN) trong khung phụ đề.</small></span>
-      <span class="control"><input type="checkbox" id="showEnglish"></span>
+      <span class="label"><b data-i18n="opt.sourceLang">Ngôn ngữ phụ đề gốc</b><small>Mặc định chung (có thể ghi đè riêng cho từng trang khi chọn phụ đề).</small></span>
+      <span class="control">
+        <select id="sourceLang">
+          <option value="auto">Tự động nhận diện (Auto)</option>
+          <option value="en">Tiếng Anh (English)</option>
+          <option value="ja">Tiếng Nhật (日本語)</option>
+          <option value="zh">Tiếng Trung (中文)</option>
+          <option value="ko">Tiếng Hàn (한국어)</option>
+          <option value="fr">Tiếng Pháp (Français)</option>
+          <option value="de">Tiếng Đức (Deutsch)</option>
+          <option value="es">Tiếng Tây Ban Nha (Español)</option>
+        </select>
+      </span>
     </label>
     <label class="row">
-      <span class="label"><b data-i18n="opt.showVi">Hiện dòng tiếng Việt</b><small data-i18n="opt.showViSub">Bản dịch tiếng Việt của câu hoàn chỉnh đang phát.</small></span>
+      <span class="label"><b data-i18n="opt.targetLang">Ngôn ngữ đích (bản dịch)</b><small>Ngôn ngữ hiển thị ở dòng dịch phía dưới.</small></span>
+      <span class="control">
+        <select id="targetLang">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="zh">中文</option>
+          <option value="ko">한국어</option>
+          <option value="fr">Français</option>
+          <option value="de">Deutsch</option>
+          <option value="es">Español</option>
+        </select>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label"><b data-i18n="opt.showEn">Hiện dòng phụ đề gốc</b><small data-i18n="opt.showEnSub">Dòng ngôn ngữ gốc (Anh / Nhật / Trung…) trong khung phụ đề.</small></span>
+      <span class="control"><input type="checkbox" id="showOriginal"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b data-i18n="opt.showVi">Hiện dòng bản dịch</b><small data-i18n="opt.showViSub">Bản dịch của câu hoàn chỉnh đang phát.</small></span>
       <span class="control"><input type="checkbox" id="showVietnamese"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b data-i18n="opt.showReading">Hiện phiên âm Pinyin / Romaji (chữ Nhật / Trung)</b><small>Tự thêm dòng phiên âm nhỏ phía trên phụ đề gốc khi phát hiện chữ Hán / Kana.</small></span>
+      <span class="control"><input type="checkbox" id="showReading"></span>
     </label>
     <label class="row">
       <span class="label"><b data-i18n="opt.hideNative">Ẩn phụ đề gốc của trang</b><small data-i18n="opt.hideNativeSub">Tránh chữ Anh bị trùng trên Udemy/YouTube. Bật tra từ hoặc tắt dòng EN cũng tự ẩn phụ đề gốc.</small></span>
@@ -326,13 +361,20 @@
     <p class="sub">Giữ nguyên tên riêng/món ăn/công nghệ (vd: <code>bunny chow</code>, <code>Docker</code>) hoặc ép dịch cố định. Bạn cũng có thể bấm <b>🚫 Đừng dịch từ này</b> ngay trong popup tra từ lúc đang học.</p>
 
     <div class="glossary-form">
-      <input type="text" id="gSource" placeholder="Thuật ngữ gốc (vd: bunny chow)">
-      <select id="gMode" style="min-width:130px">
+      <input type="text" id="gSource" placeholder="Thuật ngữ gốc (vd: bunny chow, 東京)">
+      <select id="gMode" style="min-width:120px">
         <option value="keep">Giữ nguyên</option>
         <option value="map">Dịch cố định →</option>
       </select>
       <input type="text" id="gTarget" placeholder="Bản dịch cố định" disabled>
-      <input type="text" id="gScope" placeholder="Khoá học (tuỳ chọn)">
+      <input type="text" id="gScope" placeholder="Khoá/trang (tuỳ chọn)">
+      <select id="gLangPair" style="min-width:115px" title="Cặp ngôn ngữ áp dụng">
+        <option value="">Mọi ngôn ngữ</option>
+        <option value="en->vi">EN → VI</option>
+        <option value="ja->vi">JA → VI</option>
+        <option value="zh->vi">ZH → VI</option>
+        <option value="ko->vi">KO → VI</option>
+      </select>
       <button type="button" class="primary" id="gAdd">+ Thêm</button>
     </div>
 
@@ -343,6 +385,53 @@
       <button type="button" id="gExport">Xuất JSON</button>
       <button type="button" id="gImportBtn">Nhập JSON</button>
       <input type="file" id="gImportFile" accept=".json,application/json" style="display:none">
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="opt.secUniversal">Đa trang web: Quy tắc phụ đề &amp; Trang đã bật</h2>
+    <p class="sub">Quản lý các quy tắc phụ đề đã chọn bằng chuột (<code>🎯 Chọn phụ đề</code>) và các tên miền video/iframe bạn đã cấp quyền chạy Mini Ejoy.</p>
+
+    <div class="row" style="align-items:flex-start;flex-direction:column;gap:8px">
+      <div class="label">
+        <b>Quy tắc phụ đề theo từng trang (Site Rules)</b>
+        <small>Sửa/xoá hoặc xuất/nhập JSON để sao lưu &amp; chia sẻ quy tắc cho trang bất kỳ.</small>
+      </div>
+      <div class="glossary-form" style="width:100%;grid-template-columns:1fr 1.5fr .9fr .9fr auto">
+        <input type="text" id="srHost" placeholder="Tên miền (vd: example.com)">
+        <input type="text" id="srSelector" placeholder="CSS Selector (vd: .subtitle-line)">
+        <select id="srAnchor" style="min-width:110px">
+          <option value="above">Trên chữ gốc</option>
+          <option value="bottom">Đáy video</option>
+        </select>
+        <select id="srLang" style="min-width:110px">
+          <option value="">Ngôn ngữ chung</option>
+          <option value="auto">Auto</option>
+          <option value="en">EN</option>
+          <option value="ja">JA</option>
+          <option value="zh">ZH</option>
+          <option value="ko">KO</option>
+        </select>
+        <button type="button" class="primary" id="srSaveBtn">Lưu quy tắc</button>
+      </div>
+      <div class="glossary-list" id="siteRulesList" style="width:100%"></div>
+      <div class="actions">
+        <button type="button" id="srExport">Xuất JSON quy tắc</button>
+        <button type="button" id="srImportBtn">Nhập JSON quy tắc</button>
+        <input type="file" id="srImportFile" accept=".json,application/json" style="display:none">
+      </div>
+    </div>
+
+    <div class="row" style="align-items:flex-start;flex-direction:column;gap:8px">
+      <div class="label">
+        <b>Các trang web &amp; tên miền Iframe đã bật thêm</b>
+        <small>Các trang mặc định (Udemy, Udemy Business, Coursera, YouTube, Bilibili) đã hoạt động sẵn. Nếu video nhúng trong iframe tên miền khác (vd <code>https://player.vimeo.com</code>), hãy thêm tại đây.</small>
+      </div>
+      <div class="actions" style="width:100%">
+        <input type="text" id="csOriginInput" placeholder="https://www.ted.com hoặc https://player.vimeo.com" style="flex:1;min-width:240px">
+        <button type="button" class="primary" id="csAddBtn">+ Cấp quyền &amp; Bật</button>
+      </div>
+      <div class="glossary-list" id="customSitesList" style="width:100%"></div>
     </div>
   </section>
 
@@ -461,6 +550,7 @@
 
   <p class="sub">Phím tắt học tập: <code>Alt + ,</code> câu trước · <code>Alt + .</code> câu sau · <code>Alt + R</code> lặp câu · <code>Alt + S</code> shadowing · <code>Alt + B</code> bookmark · <code>Alt + H</code> transcript · <code>Alt + 1/2</code> ẩn/hiện EN/VI · <code>Alt + T</code> bật/tắt nhanh (đổi thêm tại <code>chrome://extensions/shortcuts</code>).</p>
 </div>
+<script src="../lib/languages.js"></script>
 <script src="../lib/settings-schema.js"></script>
 <script src="../lib/i18n.js"></script>
 <script src="options.js"></script>

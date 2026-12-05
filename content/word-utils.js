@@ -1,12 +1,31 @@
-// Tách từ tiếng Anh trong phụ đề + đoán dạng gốc (lemma) bằng quy tắc đơn giản.
-// Dùng cho overlay (bọc <span class="word">) và popup tra từ.
+// Tách từ đa ngôn ngữ trong phụ đề + đoán dạng gốc (lemma) cho tiếng Anh (Phase 4 & Phase 10E).
+// - Tiếng Anh / ngôn ngữ có dấu cách: giữ nguyên regex giữ dấu nháy/gạch nối (don't, well-known).
+// - Tiếng Nhật / tiếng Trung (không có dấu cách giữa từ): dùng Intl.Segmenter có sẵn trong trình duyệt
+//   để tách chính xác từng từ (vd: "日本語を勉強しています" -> 日本語 | を | 勉強 | し | て | い | ます).
 (() => {
   const ME = window.MiniEjoy;
 
   // Giữ nguyên: don't, it’s, well-known, 3.14 (phần số tách riêng), tên có dấu.
   const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
+  const CJK_SCRIPT_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+  const KANA_RE = /[\u3040-\u30ff]/;
 
-  // Các dạng bất quy tắc thường gặp. Không cố bao phủ mọi từ.
+  const segmenterCache = new Map();
+
+  function getSegmenter(lang) {
+    if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return null;
+    const key = lang === "ja" ? "ja" : "zh";
+    if (!segmenterCache.has(key)) {
+      try {
+        segmenterCache.set(key, new Intl.Segmenter(key, { granularity: "word" }));
+      } catch (e) {
+        segmenterCache.set(key, null);
+      }
+    }
+    return segmenterCache.get(key);
+  }
+
+  // Các dạng bất quy tắc thường gặp trong tiếng Anh.
   const IRREGULAR = {
     am: "be", is: "be", are: "be", was: "be", were: "be", been: "be", being: "be",
     has: "have", had: "have", having: "have",
@@ -34,7 +53,6 @@
     lied: "lie", died: "die", tied: "tie",
   };
 
-  // Bỏ dấu câu ở hai đầu, giữ apostrophe/gạch nối bên trong.
   function cleanWord(word) {
     return String(word || "")
       .replace(/^[^\p{L}\p{N}]+/u, "")
@@ -46,13 +64,59 @@
     const clean = cleanWord(rawWord).toLowerCase();
     if (!clean) return false;
     if (savedSet.has(clean)) return true;
+    if (CJK_SCRIPT_RE.test(clean)) return false;
     const base = lemma(clean);
     return !!(base && savedSet.has(base));
   }
 
-  function tokenize(text, savedSet) {
+  function segmentCjkTokens(text, langHint = "auto") {
+    const hint = String(langHint || "").toLowerCase();
+    const segLang = hint.startsWith("ja") || KANA_RE.test(text) ? "ja" : "zh";
+    const seg = getSegmenter(segLang);
+    if (seg) {
+      const out = [];
+      for (const item of seg.segment(text)) {
+        out.push({ text: item.segment, isWord: !!item.isWordLike });
+      }
+      return out;
+    }
+    // Dự phòng nếu môi trường không có Intl.Segmenter: tách từng từ Latin hoặc từng cụm CJK ngắn
+    const fallbackRe = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*|[\u3040-\u309f]+|[\u30a0-\u30ff]+|[\u4e00-\u9fff]{1,2}|[^\s]/gu;
+    const out = [];
+    let last = 0;
+    let m;
+    while ((m = fallbackRe.exec(text))) {
+      if (m.index > last) out.push({ text: text.slice(last, m.index), isWord: false });
+      const tok = m[0];
+      out.push({ text: tok, isWord: /[\p{L}\p{N}]/u.test(tok) });
+      last = m.index + tok.length;
+    }
+    if (last < text.length) out.push({ text: text.slice(last), isWord: false });
+    return out;
+  }
+
+  function tokenize(text, savedSet, lang = "auto") {
     const value = String(text || "");
     const frag = document.createDocumentFragment();
+    if (!value) return frag;
+
+    // Dùng Intl.Segmenter khi câu chứa chữ Nhật / chữ Hán
+    if (CJK_SCRIPT_RE.test(value)) {
+      const tokens = segmentCjkTokens(value, lang);
+      for (const tok of tokens) {
+        if (tok.isWord) {
+          const span = document.createElement("span");
+          span.className = isSavedWord(tok.text, savedSet) ? "word saved" : "word";
+          span.dataset.word = tok.text;
+          span.textContent = tok.text;
+          frag.appendChild(span);
+        } else {
+          frag.appendChild(document.createTextNode(tok.text));
+        }
+      }
+      return frag;
+    }
+
     WORD_RE.lastIndex = 0;
     let last = 0;
     let m;
@@ -69,10 +133,9 @@
     return frag;
   }
 
-  // Trả về dạng gốc "đủ tin" theo quy tắc; popup vẫn có thể tra API để xác nhận.
   function lemma(word) {
     const raw = cleanWord(word).toLowerCase();
-    if (!raw || raw.length < 3) return raw;
+    if (!raw || raw.length < 3 || CJK_SCRIPT_RE.test(raw)) return raw;
     if (IRREGULAR[raw]) return IRREGULAR[raw];
 
     if (/'s$/.test(raw)) return raw.slice(0, -2);
@@ -95,10 +158,9 @@
     return raw;
   }
 
-  // Các biến thể để thử tra từ điển khi từ gốc không có kết quả.
   function lemmaCandidates(word) {
     const raw = cleanWord(word).toLowerCase();
-    if (!raw) return [];
+    if (!raw || CJK_SCRIPT_RE.test(raw)) return [];
     const out = [];
     const push = (v) => {
       if (v && v !== raw && !out.includes(v)) out.push(v);
@@ -109,5 +171,13 @@
     return out;
   }
 
-  ME.words = { tokenize, cleanWord, lemma, lemmaCandidates, isSavedWord, WORD_RE };
+  ME.words = {
+    tokenize,
+    segmentCjkTokens,
+    cleanWord,
+    lemma,
+    lemmaCandidates,
+    isSavedWord,
+    WORD_RE,
+  };
 })();

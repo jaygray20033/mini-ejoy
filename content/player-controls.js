@@ -133,12 +133,32 @@
         if (onToggleMain) onToggleMain();
         else if (ME.engine) ME.engine.toggle();
         return true;
+      case "toggle-original":
       case "toggle-english": {
-        const next = !C.showEnglish;
-        if (ME.settings) ME.settings.update({ showEnglish: next });
-        ME.overlay.toast(next ? "Đã bật dòng tiếng Anh" : "Đã tắt dòng tiếng Anh", 1800);
+        const cur = C.showOriginal != null ? C.showOriginal : C.showEnglish;
+        const next = !cur;
+        if (ME.settings) ME.settings.update({ showOriginal: next, showEnglish: next });
+        ME.overlay.toast(next ? "Đã bật dòng phụ đề gốc" : "Đã tắt dòng phụ đề gốc", 1800);
         return true;
       }
+      case "start-picker":
+        if (ME.picker && ME.picker.start) ME.picker.start();
+        return true;
+      case "copy-page-report":
+        if (ME.report && ME.report.copyPageReport) {
+          return ME.report.copyPageReport();
+        }
+        return false;
+      case "open-subtitle-file":
+        if (ME.detectors && ME.detectors.subtitleFile) {
+          ME.detectors.subtitleFile.openFileDialog();
+        }
+        return true;
+      case "toggle-debug-hud":
+        if (ME.report && ME.report.toggleDebugHud) {
+          return ME.report.toggleDebugHud();
+        }
+        return false;
       case "toggle-vietnamese": {
         const next = !C.showVietnamese;
         if (ME.settings) ME.settings.update({ showVietnamese: next });

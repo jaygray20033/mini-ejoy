@@ -1,5 +1,6 @@
-// Chạy nền: nhận yêu cầu từ trang & Options (dịch đơn/lô, Gemini key, Glossary, từ điển,
-// sổ từ & bookmark IndexedDB, fetch VTT, chuyển tiếp phím tắt manifest.commands).
+// Chạy nền: nhận yêu cầu từ trang, Popup & Options (dịch đơn/lô đa ngôn ngữ, Gemini key, Glossary,
+// từ điển đa ngữ, phiên âm Pinyin/Romaji, sổ từ & bookmark IndexedDB, quy tắc trang,
+// đăng ký động content script cho trang mới Phase 10D, fetch VTT, chuyển tiếp phím tắt).
 import {
   translate,
   translateBatch,
@@ -13,7 +14,7 @@ import {
   upsertGlossaryEntry,
   removeGlossaryEntry,
 } from "../lib/glossary.js";
-import { lookup } from "../lib/dictionary.js";
+import { lookup, annotateSentenceReading } from "../lib/dictionary.js";
 import { cacheClear, cacheStats } from "../lib/translate-cache.js";
 import {
   explainSentence,
@@ -38,6 +39,135 @@ import {
   importAllData,
 } from "../lib/vocab-db.js";
 
+export const CUSTOM_SITES_KEY = "miniEjoyCustomSitesV1";
+export const SITE_RULES_KEY = "miniEjoySiteRulesV1";
+const DYNAMIC_SCRIPT_ID = "mini-ejoy-custom-sites";
+
+const BUILTIN_HOST_RE = /(^|\.)(udemy\.com|udemybusiness\.com|coursera\.org|youtube\.com|bilibili\.com)$/i;
+
+const CONTENT_JS_FILES = [
+  "lib/languages.js",
+  "lib/settings-schema.js",
+  "content/config.js",
+  "lib/cache.js",
+  "lib/vtt-parser.js",
+  "content/site-utils.js",
+  "content/sentence-merger.js",
+  "content/settings.js",
+  "content/sites/udemy.js",
+  "content/sites/coursera.js",
+  "content/sites/youtube.js",
+  "content/detectors/saved-rule.js",
+  "content/detectors/presets.js",
+  "content/detectors/text-tracks.js",
+  "content/detectors/vtt-track.js",
+  "content/detectors/dom-heuristic.js",
+  "content/detectors/subtitle-file.js",
+  "content/picker.js",
+  "content/report.js",
+  "content/word-utils.js",
+  "content/overlay.js",
+  "content/translator.js",
+  "content/subtitle-engine.js",
+  "content/transcript-panel.js",
+  "content/ai-modal.js",
+  "content/word-popup.js",
+  "content/player-controls.js",
+  "content/main.js",
+];
+
+function normalizeOriginPattern(input) {
+  const s = String(input || "").trim();
+  if (!s) return "";
+  try {
+    if (s.endsWith("/*") && /^https?:\/\/[^/]+\/\*$/i.test(s)) {
+      const u = new URL(s.slice(0, -1));
+      if (BUILTIN_HOST_RE.test(u.hostname)) return "";
+      return `${u.protocol}//${u.hostname}/*`;
+    }
+    const u = new URL(s);
+    if (!/^https?:$/i.test(u.protocol)) return "";
+    if (BUILTIN_HOST_RE.test(u.hostname)) return "";
+    return `${u.protocol}//${u.hostname}/*`;
+  } catch (e) {
+    return "";
+  }
+}
+
+async function getCustomSites() {
+  try {
+    const got = await chrome.storage.local.get(CUSTOM_SITES_KEY);
+    const list = Array.isArray(got && got[CUSTOM_SITES_KEY]) ? got[CUSTOM_SITES_KEY] : [];
+    return [...new Set(list.map(normalizeOriginPattern).filter(Boolean))];
+  } catch (e) {
+    return [];
+  }
+}
+
+async function saveCustomSites(list) {
+  const clean = [...new Set((list || []).map(normalizeOriginPattern).filter(Boolean))];
+  await chrome.storage.local.set({ [CUSTOM_SITES_KEY]: clean });
+  await syncDynamicContentScripts(clean);
+  return clean;
+}
+
+async function syncDynamicContentScripts(explicitSites) {
+  if (!chrome.scripting || !chrome.scripting.registerContentScripts) return;
+  const sites = explicitSites || (await getCustomSites());
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: [DYNAMIC_SCRIPT_ID] });
+  } catch (e) {
+    /* chưa đăng ký trước đó */
+  }
+  if (!sites.length) return;
+  try {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: DYNAMIC_SCRIPT_ID,
+        matches: sites,
+        js: CONTENT_JS_FILES,
+        css: ["content/styles.css"],
+        runAt: "document_idle",
+        allFrames: true,
+        persistAcrossSessions: true,
+      },
+    ]);
+  } catch (e) {
+    /* một số origin có thể đã bị người dùng thu hồi quyền */
+  }
+}
+
+async function injectIntoTabNow(tabId) {
+  if (tabId == null || !chrome.scripting) return;
+  try {
+    if (chrome.scripting.insertCSS) {
+      await chrome.scripting.insertCSS({
+        target: { tabId, allFrames: true },
+        files: ["content/styles.css"],
+      });
+    }
+    if (chrome.scripting.executeScript) {
+      await chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        files: CONTENT_JS_FILES,
+      });
+    }
+  } catch (e) {
+    /* tab hệ thống hoặc frame khác miền chưa cấp quyền */
+  }
+}
+
+async function getSiteRulesMap() {
+  try {
+    const got = await chrome.storage.local.get(SITE_RULES_KEY);
+    return (got && got[SITE_RULES_KEY] && typeof got[SITE_RULES_KEY] === "object")
+      ? got[SITE_RULES_KEY]
+      : {};
+  } catch (e) {
+    return {};
+  }
+}
+
 async function fetchText(url) {
   if (!/^https?:\/\//i.test(url)) throw new Error("URL không hợp lệ");
   const controller = new AbortController();
@@ -49,6 +179,19 @@ async function fetchText(url) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Đồng bộ lại danh sách trang tự bật khi khởi động service worker
+syncDynamicContentScripts().catch(() => {});
+if (chrome.runtime && chrome.runtime.onInstalled) {
+  chrome.runtime.onInstalled.addListener(() => {
+    syncDynamicContentScripts().catch(() => {});
+  });
+}
+if (chrome.runtime && chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    syncDynamicContentScripts().catch(() => {});
+  });
 }
 
 // Phím tắt toàn cục khai báo trong manifest.commands -> gửi vào tab đang xem video.
@@ -89,6 +232,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         return { ok: true, ...result };
       }
+      case "annotate-reading": {
+        const reading = await annotateSentenceReading(msg.text, msg.lang || "auto");
+        return { ok: true, reading };
+      }
       case "gemini-key-status":
         return { ok: true, ...(await getGeminiKeyStatus()) };
       case "gemini-save-key":
@@ -113,11 +260,79 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         };
 
       case "lookup":
-        return { ok: true, data: await lookup(msg.word) };
+        return { ok: true, data: await lookup(msg.word, msg.lang || "en") };
+
+      // Quản lý trang mới đã bật động (Phase 10D)
+      case "custom-sites-list":
+        return { ok: true, sites: await getCustomSites() };
+      case "custom-site-enable": {
+        const incoming = Array.isArray(msg.origins) ? msg.origins : [msg.origin];
+        const current = await getCustomSites();
+        const next = await saveCustomSites([...current, ...incoming]);
+        if (msg.tabId != null) {
+          await injectIntoTabNow(msg.tabId);
+        }
+        return { ok: true, sites: next };
+      }
+      case "custom-site-remove": {
+        const target = normalizeOriginPattern(msg.origin);
+        const current = await getCustomSites();
+        const next = await saveCustomSites(current.filter((x) => x !== target));
+        if (target && chrome.permissions && chrome.permissions.remove) {
+          try {
+            await chrome.permissions.remove({ origins: [target] });
+          } catch (e) {}
+        }
+        return { ok: true, sites: next };
+      }
+
+      // Quản lý quy tắc phụ đề theo trang (Phase 10B)
+      case "site-rules-get":
+        return { ok: true, rules: await getSiteRulesMap() };
+      case "site-rules-save": {
+        const map = await getSiteRulesMap();
+        const rule = msg.rule || {};
+        const host = String(rule.host || "").trim().toLowerCase().replace(/^www\./, "");
+        if (!host || !rule.selector) throw new Error("Thiếu tên miền hoặc selector");
+        const next = { ...map, [host]: { ...rule, host, updatedAt: Date.now() } };
+        await chrome.storage.local.set({ [SITE_RULES_KEY]: next });
+        return { ok: true, rules: next };
+      }
+      case "site-rules-remove": {
+        const host = String(msg.host || "").trim().toLowerCase().replace(/^www\./, "");
+        const map = await getSiteRulesMap();
+        const next = { ...map };
+        delete next[host];
+        await chrome.storage.local.set({ [SITE_RULES_KEY]: next });
+        return { ok: true, rules: next };
+      }
+      case "site-rules-replace": {
+        const raw = msg.rules && typeof msg.rules === "object" ? msg.rules : {};
+        const clean = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (!v || typeof v !== "object" || !v.selector) continue;
+          const host = String(v.host || k).trim().toLowerCase().replace(/^www\./, "");
+          if (!host) continue;
+          clean[host] = {
+            host,
+            selector: String(v.selector).trim(),
+            fallbackSelectors: Array.isArray(v.fallbackSelectors) ? v.fallbackSelectors.slice(0, 3) : [],
+            anchorMode: v.anchorMode === "bottom" ? "bottom" : "above",
+            hideNative: v.hideNative !== false,
+            sourceLang: String(v.sourceLang || ""),
+            sampleText: String(v.sampleText || "").slice(0, 160),
+            updatedAt: Number(v.updatedAt) || Date.now(),
+          };
+        }
+        await chrome.storage.local.set({ [SITE_RULES_KEY]: clean });
+        return { ok: true, rules: clean };
+      }
 
       case "ai-explain-sentence":
         return await explainSentence({
           sentence: msg.sentence,
+          from: msg.from || "en",
+          to: msg.to || "vi",
           surroundingBefore: msg.surroundingBefore,
           surroundingAfter: msg.surroundingAfter,
           courseTitle: msg.courseTitle,
@@ -129,6 +344,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return await explainWordInContext({
           word: msg.word,
           sentence: msg.sentence,
+          from: msg.from || "en",
+          to: msg.to || "vi",
           surroundingBefore: msg.surroundingBefore,
           surroundingAfter: msg.surroundingAfter,
           courseTitle: msg.courseTitle,
@@ -210,7 +427,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         try {
           if (chrome.storage.session) await chrome.storage.session.clear();
         } catch (e) {}
-        // Nạp lại danh sách thuật ngữ mẫu mặc định sạch sẽ
+        await syncDynamicContentScripts([]);
         await getGlossary();
         return { ok: true };
       }

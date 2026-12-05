@@ -11,10 +11,15 @@
   let started = false;
 
   function applyToConfig() {
+    const showOrig = current.showOriginal != null ? !!current.showOriginal : !!current.showEnglish;
+    ME.config.sourceLang = current.sourceLang || "en";
+    ME.config.targetLang = current.targetLang || "vi";
     ME.config.translateEngine = current.translateEngine;
     ME.config.geminiModel = current.geminiModel;
-    ME.config.showEnglish = current.showEnglish;
+    ME.config.showOriginal = showOrig;
+    ME.config.showEnglish = showOrig;
     ME.config.showVietnamese = current.showVietnamese;
+    ME.config.showReading = current.showReading !== false;
     ME.config.hideNativeCaptions = current.hideNativeCaptions;
     ME.config.mergeSubtitles = current.mergeSubtitles;
     ME.config.protectProperNouns = current.protectProperNouns;

@@ -15,6 +15,8 @@
   const state = {
     enabled: true,
     currentText: "",
+    readingText: "",
+    detectedLang: "",
     sentenceText: "",
     viText: "",
     video: null,
@@ -67,6 +69,208 @@
   let networkDegraded = false;
   let lastOfflineToastAt = -Infinity;
   let onlineListenerBound = false;
+  let activeDetectorId = "";
+  let lastDetectorTrace = [];
+  let lastLatencyMs = null;
+
+  function getEffectiveSourceLang(sampleText = "") {
+    const ruleLang =
+      ME.detectors &&
+      ME.detectors.savedRule &&
+      ME.detectors.savedRule.getSourceLangOverride
+        ? ME.detectors.savedRule.getSourceLangOverride()
+        : "";
+    const configured = ruleLang || C.sourceLang || "en";
+    if (configured !== "auto") {
+      return window.MiniEjoyLangs && window.MiniEjoyLangs.toTranslateLangCode
+        ? window.MiniEjoyLangs.toTranslateLangCode(configured, false)
+        : configured;
+    }
+    if (state.detectedLang && state.detectedLang !== "auto") {
+      return window.MiniEjoyLangs && window.MiniEjoyLangs.toTranslateLangCode
+        ? window.MiniEjoyLangs.toTranslateLangCode(state.detectedLang, false)
+        : state.detectedLang;
+    }
+    const text = sampleText || state.currentText || "";
+    if (text && window.MiniEjoyLangs && window.MiniEjoyLangs.detectLanguageSync) {
+      const guessed = window.MiniEjoyLangs.detectLanguageSync(text, "auto");
+      if (guessed && guessed !== "auto") {
+        return window.MiniEjoyLangs.toTranslateLangCode(guessed, false);
+      }
+    }
+    return "auto";
+  }
+
+  // Bộ điều phối Universal Detector (Phase 10A): thử lần lượt 6 bộ dò theo thứ tự ưu tiên,
+  // dừng ngay ở bộ dò đầu tiên đọc được chữ và ghi log rõ đang dùng cách nào.
+  function createUniversalAdapter() {
+    let lastHit = null;
+    const D = ME.detectors || {};
+
+    function getChain() {
+      const base = [
+        D.savedRule,
+        D.presets,
+        D.textTracks,
+        D.vttTrack,
+        D.domHeuristic,
+        D.subtitleFile,
+      ].filter(Boolean);
+      // Nếu người học chủ động nạp file .srt/.vtt rời thì ưu tiên file rời lên đầu
+      if (D.subtitleFile && D.subtitleFile.hasLoadedFile && D.subtitleFile.hasLoadedFile()) {
+        return [D.subtitleFile, ...base.filter((d) => d !== D.subtitleFile)];
+      }
+      return base;
+    }
+
+    const matchedPreset = D.presets && D.presets.matchPreset ? D.presets.matchPreset() : null;
+    const presetLegacy =
+      matchedPreset && matchedPreset.legacySiteKey && ME.sites
+        ? ME.sites[matchedPreset.legacySiteKey]
+        : null;
+
+    const uAdapter = {
+      id: "universal",
+      showOriginal: !!(presetLegacy && presetLegacy.showEnglish),
+      showEnglish: !!(presetLegacy && presetLegacy.showEnglish),
+      handlesOwnMerge: !!(presetLegacy && presetLegacy.handlesOwnMerge),
+      keepViWhileLoading: !!(presetLegacy && presetLegacy.keepViWhileLoading),
+      captionHint:
+        (matchedPreset && matchedPreset.captionHint) ||
+        "Chưa thấy phụ đề — hãy bật CC trên video, bấm 🎯 Chọn phụ đề bằng chuột, hoặc nạp file .srt/.vtt.",
+
+      findVideo() {
+        if (presetLegacy && presetLegacy.findVideo) return presetLegacy.findVideo();
+        return ME.util.findVideo();
+      },
+
+      prepare() {
+        if (presetLegacy && presetLegacy.prepare) presetLegacy.prepare();
+      },
+
+      canHideNative() {
+        if (presetLegacy && presetLegacy.canHideNative) return presetLegacy.canHideNative();
+        return true;
+      },
+
+      shouldSkipHint() {
+        if (presetLegacy && presetLegacy.shouldSkipHint) return presetLegacy.shouldSkipHint();
+        return false;
+      },
+
+      onSeek() {
+        if (presetLegacy && presetLegacy.onSeek) presetLegacy.onSeek();
+      },
+
+      onReset(reason) {
+        lastHit = null;
+        if (presetLegacy && presetLegacy.onReset) presetLegacy.onReset(reason);
+        if (D.vttTrack && D.vttTrack.reset && reason === "url-change") D.vttTrack.reset();
+        if (D.domHeuristic && D.domHeuristic.reset && reason === "url-change") {
+          D.domHeuristic.reset();
+        }
+      },
+
+      onToggle(enabled) {
+        if (presetLegacy && presetLegacy.onToggle) presetLegacy.onToggle(enabled);
+      },
+
+      bindNavigation(cb) {
+        if (presetLegacy && presetLegacy.bindNavigation) presetLegacy.bindNavigation(cb);
+      },
+
+      getText(st) {
+        if (st && !st.enabled) return "";
+        const trace = [];
+        const ctx = {
+          state: st,
+          enabled: !!(st && st.enabled),
+          video: state.video || uAdapter.findVideo(),
+          now: performance.now(),
+          hideNative: nativeShouldHide(),
+          sourceLang: getEffectiveSourceLang(),
+          targetLang: C.targetLang || "vi",
+          onBrokenRule(rule) {
+            ME.overlay.toast(
+              `⚠️ Không thấy phụ đề theo quy tắc đã lưu (${rule.selector}) — hãy bấm 🎯 Chọn phụ đề để chọn lại.`,
+              6000
+            );
+          },
+        };
+
+        let found = null;
+        for (const det of getChain()) {
+          let res = null;
+          try {
+            res = det.probe(ctx);
+          } catch (e) {
+            ME.warn("detector lỗi:", det.id, e);
+          }
+          if (res && res.text) {
+            trace.push({ id: res.detectorId || det.id, matched: true });
+            found = res;
+            break;
+          } else {
+            trace.push({ id: det.id, matched: false });
+          }
+        }
+
+        lastDetectorTrace = trace;
+
+        if (!found) {
+          lastHit = null;
+          return "";
+        }
+
+        lastHit = found;
+        uAdapter.showOriginal = !!found.showOriginal;
+        uAdapter.showEnglish = !!found.showOriginal;
+
+        if (found.detectorId !== activeDetectorId) {
+          activeDetectorId = found.detectorId;
+          const frameInfo = window.top === window ? "top" : "iframe";
+          ME.log(`detector đang dùng: ${activeDetectorId} (${frameInfo} @ ${location.hostname})`);
+        }
+
+        if (found.lang) {
+          state.detectedLang = found.lang;
+        } else if (window.MiniEjoyLangs && window.MiniEjoyLangs.detectLanguageSync) {
+          state.detectedLang = window.MiniEjoyLangs.detectLanguageSync(found.text, "");
+        }
+
+        return found.text;
+      },
+
+      getCues() {
+        if (lastHit && typeof lastHit.getCues === "function") {
+          const c = lastHit.getCues();
+          if (c && c.length) return c;
+        }
+        if (presetLegacy && presetLegacy.getCues) return presetLegacy.getCues();
+        return [];
+      },
+
+      getVttUrl() {
+        if (lastHit && typeof lastHit.getVttUrl === "function") return lastHit.getVttUrl();
+        if (presetLegacy && presetLegacy.getVttUrl) return presetLegacy.getVttUrl();
+        return "";
+      },
+
+      anchor() {
+        if (lastHit && typeof lastHit.anchor === "function") {
+          const a = lastHit.anchor();
+          if (a) return a;
+        }
+        if (presetLegacy && presetLegacy.anchor) return presetLegacy.anchor();
+        const v = state.video || uAdapter.findVideo();
+        if (!v) return null;
+        const r = v.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 68 };
+      },
+    };
+
+    return uAdapter;
+  }
 
   function parseHashJumpSec() {
     const m = String(location.hash || "").match(/mini-ejoy-t=(\d+)/i);
@@ -143,10 +347,11 @@
 
   function nativeShouldHide() {
     if (!state.enabled) return false;
-    // Khi đang mất mạng / API lỗi mà người dùng tắt dòng EN, giữ lại phụ đề gốc để không mất hết chữ.
-    if (networkDegraded && !C.showEnglish) return false;
+    const showOrigOn = C.showOriginal != null ? !!C.showOriginal : !!C.showEnglish;
+    // Khi đang mất mạng / API lỗi mà người dùng tắt dòng gốc, giữ lại phụ đề gốc để không mất hết chữ.
+    if (networkDegraded && !showOrigOn) return false;
     if (adapter && adapter.canHideNative && !adapter.canHideNative()) return false;
-    return !!(C.hideNativeCaptions || !C.showEnglish || C.wordLookup);
+    return !!(C.hideNativeCaptions || !showOrigOn || C.wordLookup);
   }
 
   function applyNativeVisibility() {
@@ -187,6 +392,8 @@
     clearLoop();
     lastRawCue = null;
     state.currentText = "";
+    state.readingText = "";
+    state.detectedLang = "";
     state.sentenceText = "";
     state.viText = "";
     state.shadowPaused = false;
@@ -681,9 +888,47 @@
     return { sentenceText: cueText, context: { ...pageCtx, previousSentences: [] } };
   }
 
+  function maybeUpdateReading(cueText, myToken) {
+    if (
+      !cueText ||
+      C.showReading === false ||
+      !window.MiniEjoyLangs ||
+      !window.MiniEjoyLangs.hasCjkScript(cueText)
+    ) {
+      if (state.readingText) {
+        state.readingText = "";
+        ME.overlay.render(state);
+      }
+      return;
+    }
+    const lang = getEffectiveSourceLang(cueText);
+    try {
+      chrome.runtime.sendMessage(
+        { type: "annotate-reading", text: cueText, lang },
+        (res) => {
+          if (chrome.runtime.lastError) return;
+          if (myToken !== requestToken && state.currentText !== cueText) return;
+          const r = res && res.ok && typeof res.reading === "string" ? res.reading : "";
+          if (state.readingText !== r) {
+            state.readingText = r;
+            ME.overlay.render(state);
+          }
+        }
+      );
+    } catch (e) {}
+  }
+
   async function onCueChanged(cueText, forceRetranslate = false) {
     state.currentText = cueText;
+    if (cueText && adapter && adapter.id !== "universal") {
+      if (adapter.getDetectedLang && adapter.getDetectedLang()) {
+        state.detectedLang = adapter.getDetectedLang();
+      } else if (window.MiniEjoyLangs && window.MiniEjoyLangs.detectLanguageSync) {
+        state.detectedLang = window.MiniEjoyLangs.detectLanguageSync(cueText, "");
+      }
+    }
     if (cueText) ME.log("cue:", cueText);
+    maybeUpdateReading(cueText, requestToken);
 
     if (!cueText || !C.showVietnamese) {
       requestToken++;
@@ -730,8 +975,10 @@
     ME.overlay.render(state);
     notifyListeners();
 
+    const t0 = performance.now();
     const translated = await ME.translator.request(sentenceText, context);
     if (token !== requestToken || state.sentenceText !== sentenceText) return;
+    lastLatencyMs = Math.max(0, Math.round(performance.now() - t0));
 
     if (!translated) {
       // Mất mạng / mọi API dịch tạm lỗi -> giữ nguyên phụ đề tiếng Anh gốc, hiện thông báo nhỏ (giãn cách 60s).
@@ -997,7 +1244,13 @@
       (prev.translateEngine !== next.translateEngine ||
         prev.geminiModel !== next.geminiModel ||
         prev.protectProperNouns !== next.protectProperNouns ||
-        prev.mergeSubtitles !== next.mergeSubtitles);
+        prev.mergeSubtitles !== next.mergeSubtitles ||
+        prev.sourceLang !== next.sourceLang ||
+        prev.targetLang !== next.targetLang);
+
+    if (prev && prev.showReading !== next.showReading) {
+      maybeUpdateReading(state.currentText, requestToken);
+    }
 
     if (engineChanged || (state.enabled && state.currentText && !state.viText)) {
       retranslateCurrent();
@@ -1018,7 +1271,9 @@
   }
 
   function start(a) {
-    adapter = a;
+    adapter = a || createUniversalAdapter();
+    if (!a) activeDetectorId = "";
+    else activeDetectorId = `site:${adapter.id}`;
     ME.overlay.init(adapter);
     if (!settingsBound && ME.settings) {
       settingsBound = true;
@@ -1106,6 +1361,18 @@
     getTimeline,
     hasFullTranscript,
     getSurroundingContext,
+    getEffectiveSourceLang,
+    getDiagnostics: () => ({
+      adapterId: adapter ? adapter.id : "",
+      activeDetector: activeDetectorId,
+      detectorTrace: lastDetectorTrace,
+      sourceLang: C.sourceLang || "en",
+      detectedLang: state.detectedLang || "",
+      targetLang: C.targetLang || "vi",
+      currentText: state.currentText || "",
+      sentenceText: state.sentenceText || "",
+      lastLatencyMs,
+    }),
     subscribe: (fn) => {
       stateListeners.add(fn);
       return () => stateListeners.delete(fn);

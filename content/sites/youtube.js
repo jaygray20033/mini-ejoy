@@ -148,8 +148,23 @@
     return false;
   }
 
-  function isEnglishLang(lang) {
-    return /^en(-|_|$)/i.test(String(lang || "").trim());
+  let lastDetectedLang = "";
+
+  function isDesiredCaptionLang(lang) {
+    const raw = String(lang || "").trim();
+    const src =
+      (ME.detectors &&
+        ME.detectors.savedRule &&
+        ME.detectors.savedRule.getSourceLangOverride &&
+        ME.detectors.savedRule.getSourceLangOverride()) ||
+      (ME.config && ME.config.sourceLang) ||
+      "en";
+    const tgt = (ME.config && ME.config.targetLang) || "vi";
+    if (window.MiniEjoyLangs && window.MiniEjoyLangs.matchesSourceLang) {
+      if (!raw) return src === "auto";
+      return window.MiniEjoyLangs.matchesSourceLang(raw, src, tgt);
+    }
+    return /^en(-|_|$)/i.test(raw);
   }
 
   function readLineSegments(root) {
@@ -192,11 +207,12 @@
       return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: false };
     }
 
-    const enWindows = windows.filter((w) => isEnglishLang(w.getAttribute("lang")));
+    const enWindows = windows.filter((w) => isDesiredCaptionLang(w.getAttribute("lang")));
     if (!enWindows.length) {
       const hasAnyText = windows.some((w) => (w.textContent || "").trim().length > 0);
       return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: hasAnyText };
     }
+    lastDetectedLang = String(enWindows[0].getAttribute("lang") || "").trim();
 
     const lines = [];
     let isRollup = false;
@@ -505,6 +521,10 @@
       }
 
       return { x, y: fr.bottom - bottomOffset, maxWidth, compact };
+    },
+
+    getDetectedLang() {
+      return lastDetectedLang;
     },
   };
 })();

@@ -12,14 +12,40 @@
 
   const DEFAULT_MAX_GAP_SEC = 1.5;
   const DEFAULT_MAX_CHARS = 220;
+  const DEFAULT_CJK_MAX_CHARS = 110;
   const DEFAULT_MAX_CUES = 4;
   const ABBREV_END_RE = /\b(mr|mrs|ms|dr|prof|vs|etc|st|jr|sr|fig|no|vol|e\.g|i\.e)\.$/i;
+  const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
   function endsSentence(text) {
     const t = String(text || "").trim();
     if (!t) return false;
     if (ABBREV_END_RE.test(t)) return false;
-    return /[.?!…]["')\]]?$/.test(t);
+    return /[.?!…｡。！？]["')\]»”’」』）》】]*$/.test(t);
+  }
+
+  function joinCuePair(a, b) {
+    const left = String(a || "").trim();
+    const right = String(b || "").trim();
+    if (!left) return right;
+    if (!right) return left;
+    if (CJK_RE.test(left.slice(-1)) && CJK_RE.test(right[0])) {
+      return (left + right).replace(/\s+/g, " ").trim();
+    }
+    return `${left} ${right}`.replace(/\s+/g, " ").trim();
+  }
+
+  function joinCueList(items) {
+    let acc = "";
+    for (const item of items) {
+      acc = acc ? joinCuePair(acc, item) : String(item || "").trim();
+    }
+    return acc;
+  }
+
+  function charBudgetFor(text, explicitMax) {
+    if (explicitMax) return Number(explicitMax);
+    return CJK_RE.test(text) ? DEFAULT_CJK_MAX_CHARS : DEFAULT_MAX_CHARS;
   }
 
   function mergeCues(cues, opts = {}) {
@@ -56,8 +82,9 @@
 
       const gap = cue.start - cur.end;
       const prevEnded = endsSentence(cur.text);
-      const nextText = `${cur.text} ${cue.text}`.replace(/\s+/g, " ").trim();
-      const tooLong = nextText.length > maxChars || cur.cues.length >= maxCues;
+      const nextText = joinCuePair(cur.text, cue.text);
+      const limitChars = charBudgetFor(nextText, opts.maxChars);
+      const tooLong = nextText.length > limitChars || cur.cues.length >= maxCues;
 
       if (prevEnded || gap > maxGap || gap < -1.0 || tooLong) {
         groups.push(cur);
@@ -176,16 +203,17 @@
         const gap = vt - (Number.isFinite(last.lastSeenTime) ? last.lastSeenTime : vt);
 
         if (last.ended || gap > DEFAULT_MAX_GAP_SEC || gap < -0.5) {
-          pushCompleted(openCues.map((x) => x.text).join(" "));
+          pushCompleted(joinCueList(openCues.map((x) => x.text)));
           openCues = [];
         }
       }
 
       if (!openCues.length || openCues[openCues.length - 1].text !== norm) {
         // Đảm bảo tổng độ dài không vượt ngưỡng: nếu quá dài thì đẩy bớt cue đầu vào lịch sử.
+        const maxLiveChars = charBudgetFor(norm, 0);
         while (
           openCues.length &&
-          ([...openCues.map((x) => x.text), norm].join(" ").length > DEFAULT_MAX_CHARS ||
+          (joinCueList([...openCues.map((x) => x.text), norm]).length > maxLiveChars ||
             openCues.length >= 3)
         ) {
           const dropped = openCues.shift();
@@ -199,11 +227,7 @@
       }
 
       activeCueText = norm;
-      const sentenceText = openCues
-        .map((x) => x.text)
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim();
+      const sentenceText = joinCueList(openCues.map((x) => x.text));
 
       return {
         sentenceText,

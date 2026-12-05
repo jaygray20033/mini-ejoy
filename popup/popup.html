@@ -1,33 +1,37 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><title>Mini Ejoy</title>
 <style>
-  :root{color-scheme:light;--brand:#6a4cff;--line:#e6e8f0;--text:#1f2330;--muted:#6b7280;--bg:#ffffff;--soft:#f6f7fb;--btn:#f7f8fc;--kbd:#eef0f6}
-  :root[data-theme="dark"]{color-scheme:dark;--brand:#8b74ff;--line:#2b3044;--text:#eef0f6;--muted:#9aa2b8;--bg:#161929;--soft:#1e2236;--btn:#20253a;--kbd:#262b42}
+  :root{color-scheme:light;--brand:#6a4cff;--line:#e6e8f0;--text:#1f2330;--muted:#6b7280;--bg:#ffffff;--soft:#f6f7fb;--btn:#f7f8fc;--kbd:#eef0f6;--ok:#0f8a4b}
+  :root[data-theme="dark"]{color-scheme:dark;--brand:#8b74ff;--line:#2b3044;--text:#eef0f6;--muted:#9aa2b8;--bg:#161929;--soft:#1e2236;--btn:#20253a;--kbd:#262b42;--ok:#34d399}
   @media (prefers-color-scheme: dark){
-    :root:not([data-theme="light"]){color-scheme:dark;--brand:#8b74ff;--line:#2b3044;--text:#eef0f6;--muted:#9aa2b8;--bg:#161929;--soft:#1e2236;--btn:#20253a;--kbd:#262b42}
+    :root:not([data-theme="light"]){color-scheme:dark;--brand:#8b74ff;--line:#2b3044;--text:#eef0f6;--muted:#9aa2b8;--bg:#161929;--soft:#1e2236;--btn:#20253a;--kbd:#262b42;--ok:#34d399}
   }
   *{box-sizing:border-box}
-  body{font:13.5px/1.4 system-ui,"Segoe UI",Arial,sans-serif;width:310px;margin:0;padding:14px;color:var(--text);background:var(--bg)}
-  .head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
-  h3{margin:0;font-size:16.5px}
-  .ver{color:var(--muted);font-size:12px}
-  .stats{font-size:12.5px;color:var(--muted);padding:6px 10px;background:var(--soft);border-radius:8px;margin-bottom:8px}
-  .row{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)}
+  body{font:13px/1.4 system-ui,"Segoe UI",Arial,sans-serif;width:328px;margin:0;padding:13px;color:var(--text);background:var(--bg)}
+  .head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:7px}
+  h3{margin:0;font-size:16px}
+  .ver{color:var(--muted);font-size:11.5px}
+  .stats{font-size:12px;color:var(--muted);padding:6px 9px;background:var(--soft);border-radius:8px;margin-bottom:7px}
+  .site-box{padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--soft);margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
+  .site-status{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .site-status b{color:var(--text)}
+  .site-status .ok{color:var(--ok);font-weight:600}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-top:1px solid var(--line)}
   .row:first-of-type{border-top:0}
   .row span{font-weight:500}
-  input[type="checkbox"]{appearance:none;width:38px;height:22px;border-radius:999px;background:#8890a6;position:relative;cursor:pointer;transition:background .15s;margin:0}
-  input[type="checkbox"]::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+  input[type="checkbox"]{appearance:none;width:36px;height:20px;border-radius:999px;background:#8890a6;position:relative;cursor:pointer;transition:background .15s;margin:0}
+  input[type="checkbox"]::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
   input[type="checkbox"]:checked{background:var(--brand)}
   input[type="checkbox"]:checked::after{transform:translateX(16px)}
-  select{font:inherit;font-size:12.5px;padding:4px 8px;border-radius:7px;border:1px solid var(--line);background:var(--soft);color:var(--text)}
-  .keys{margin-top:8px;padding:7px 9px;background:var(--soft);border:1px solid var(--line);border-radius:8px;font-size:11.5px;color:var(--muted);display:grid;grid-template-columns:1fr 1fr;gap:3px 8px}
-  kbd{background:var(--kbd);border:1px solid var(--line);border-radius:4px;padding:0 4px;font:600 10.5px system-ui,sans-serif;color:var(--text)}
-  .btns{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
-  button{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--btn);color:var(--text);font:600 12.5px system-ui,Arial,sans-serif;cursor:pointer}
+  select{font:inherit;font-size:12px;padding:3px 7px;border-radius:7px;border:1px solid var(--line);background:var(--soft);color:var(--text)}
+  .tools{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+  button{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--btn);color:var(--text);font:600 12px system-ui,Arial,sans-serif;cursor:pointer}
   button.full{grid-column:1 / -1}
   button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
   button:hover{filter:brightness(.97)}
   button.primary:hover{filter:brightness(1.06)}
+  .pop-msg{font-size:11.5px;color:var(--ok);min-height:15px;margin-top:5px;text-align:center}
 </style>
 </head><body>
 <div class="head">
@@ -39,9 +43,31 @@
   Đã lưu <b id="vocabCount">0</b> từ (<b id="dueCount" style="color:#f59e0b">0</b> cần ôn) · <b id="bmCount">0</b> câu
 </div>
 
+<div class="site-box" id="siteBox">
+  <div class="site-status">
+    <span id="siteHostLabel">Trang hiện tại</span>
+    <span id="siteBadge" class="ok"></span>
+  </div>
+  <button id="enableSiteBtn" class="primary" type="button" style="display:none" data-i18n="popup.enableSite">➕ Bật Mini Ejoy trên trang này</button>
+</div>
+
 <div class="toggles">
-  <label class="row"><span data-i18n="popup.showEn">Hiện dòng tiếng Anh</span><input type="checkbox" id="showEnglish"></label>
-  <label class="row"><span data-i18n="popup.showVi">Hiện dòng tiếng Việt</span><input type="checkbox" id="showVietnamese"></label>
+  <label class="row">
+    <span data-i18n="popup.sourceLang">Ngôn ngữ gốc</span>
+    <select id="sourceLang">
+      <option value="auto">Tự động (Auto)</option>
+      <option value="en">English (en)</option>
+      <option value="ja">日本語 (ja)</option>
+      <option value="zh">中文 (zh)</option>
+      <option value="ko">한국어 (ko)</option>
+      <option value="fr">Français (fr)</option>
+      <option value="de">Deutsch (de)</option>
+      <option value="es">Español (es)</option>
+    </select>
+  </label>
+  <label class="row"><span data-i18n="popup.showEn">Hiện dòng phụ đề gốc</span><input type="checkbox" id="showOriginal"></label>
+  <label class="row"><span data-i18n="popup.showVi">Hiện dòng bản dịch</span><input type="checkbox" id="showVietnamese"></label>
+  <label class="row"><span data-i18n="popup.showReading">Phiên âm Pinyin / Romaji</span><input type="checkbox" id="showReading"></label>
   <label class="row"><span data-i18n="popup.autoPause">Auto-pause khi tra từ</span><input type="checkbox" id="autoPause"></label>
   <label class="row"><span data-i18n="popup.shadowing">Shadowing (dừng cuối câu)</span><input type="checkbox" id="shadowingMode"></label>
   <label class="row">
@@ -55,22 +81,22 @@
   </label>
 </div>
 
-<div class="keys">
-  <span><kbd>Alt+,</kbd> / <kbd>.</kbd> Câu trước/sau</span>
-  <span><kbd>Alt+R</kbd> Lặp câu</span>
-  <span><kbd>Alt+S</kbd> Shadowing</span>
-  <span><kbd>Alt+B</kbd> Bookmark</span>
-  <span><kbd>Alt+G</kbd> Giải thích AI</span>
-  <span><kbd>Alt+H</kbd> Transcript</span>
+<div class="tools">
+  <button id="pickSubtitle" type="button" data-i18n="popup.pickSub">🎯 Chọn phụ đề</button>
+  <button id="loadSrt" type="button" data-i18n="popup.loadSrt">📂 Nạp .srt/.vtt</button>
+  <button id="copyReport" type="button" data-i18n="popup.copyReport">📋 Báo cáo trang</button>
+  <button id="toggleDebugHud" type="button" data-i18n="popup.debugHud">🩺 Bảng Debug</button>
 </div>
 
 <div class="btns">
   <button id="openVocab" type="button" data-i18n="popup.openVocab">📚 Sổ từ &amp; Câu</button>
   <button id="openFlashcard" type="button" data-i18n="popup.openFlashcard">🃏 Ôn Flashcard</button>
   <button id="toggleTranscript" class="full" type="button" data-i18n="popup.toggleTranscript">📜 Mở / Đóng Transcript bài đang xem</button>
-  <button id="openOptions" class="primary full" type="button" data-i18n="popup.openOptions">⚙️ Cài đặt giao diện, Gemini &amp; Glossary</button>
+  <button id="openOptions" class="primary full" type="button" data-i18n="popup.openOptions">⚙️ Cài đặt, Đa trang, Gemini &amp; Glossary</button>
 </div>
+<div class="pop-msg" id="popMsg"></div>
 
+<script src="../lib/languages.js"></script>
 <script src="../lib/settings-schema.js"></script>
 <script src="../lib/i18n.js"></script>
 <script src="popup.js"></script>
