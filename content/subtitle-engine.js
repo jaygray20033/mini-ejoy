@@ -1267,6 +1267,7 @@
       prev &&
       (prev.translateEngine !== next.translateEngine ||
         prev.geminiModel !== next.geminiModel ||
+        prev.openrouterModel !== next.openrouterModel ||
         prev.protectProperNouns !== next.protectProperNouns ||
         prev.mergeSubtitles !== next.mergeSubtitles ||
         prev.sourceLang !== next.sourceLang ||

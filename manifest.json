@@ -3,7 +3,7 @@
   "name": "Mini Ejoy – Universal Bilingual Subtitles & AI",
   "version": "1.0.0",
   "description": "Phụ đề song ngữ đa ngôn ngữ (Anh/Nhật/Trung/Hàn → Việt), tự dò mọi trang video, chọn phụ đề bằng chuột, tra từ, AI Plus & sổ từ Leitner.",
-  "permissions": ["storage", "scripting", "activeTab"],
+  "permissions": ["storage", "scripting", "activeTab", "contextMenus"],
   "host_permissions": [
     "https://*.udemy.com/*",
     "https://*.udemybusiness.com/*",
@@ -15,7 +15,8 @@
     "https://api.dictionaryapi.dev/*",
     "https://jisho.org/*",
     "https://*.wiktionary.org/*",
-    "https://generativelanguage.googleapis.com/*"
+    "https://generativelanguage.googleapis.com/*",
+    "https://openrouter.ai/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -59,6 +60,7 @@
         "content/ai-modal.js",
         "content/word-popup.js",
         "content/player-controls.js",
+        "content/reading-translator.js",
         "content/main.js"
       ],
       "css": ["content/styles.css"],

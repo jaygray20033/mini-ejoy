@@ -160,6 +160,40 @@
     $("bmCount").textContent = String(res.bookmarkCount || 0);
   });
 
+  async function triggerReadingAction(action) {
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs && tabs[0];
+      if (!tab || tab.id == null) {
+        showPopMsg("Không tìm thấy tab đang mở.");
+        return;
+      }
+      chrome.runtime.sendMessage(
+        {
+          type: "trigger-reading-in-tab",
+          tabId: tab.id,
+          action,
+        },
+        (res) => {
+          if (chrome.runtime.lastError || !res || !res.ok) {
+            showPopMsg((res && res.error) || "Không kích hoạt được trên trang hệ thống này.");
+            return;
+          }
+          window.close();
+        }
+      );
+    } catch (e) {
+      showPopMsg("Không gửi được lệnh tới trang.");
+    }
+  }
+
+  $("translateSelectionBtn").addEventListener("click", () =>
+    triggerReadingAction("translate-selection")
+  );
+  $("translateArticleBtn").addEventListener("click", () =>
+    triggerReadingAction("translate-article")
+  );
+
   $("pickSubtitle").addEventListener("click", () => sendTabCommand("start-picker", true));
   $("loadSrt").addEventListener("click", () => sendTabCommand("open-subtitle-file", true));
   $("toggleDebugHud").addEventListener("click", () => sendTabCommand("toggle-debug-hud", true));

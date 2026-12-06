@@ -190,7 +190,7 @@
   .key-state.error { background: rgba(192, 52, 43, .14); color: var(--err); }
   .key-actions { display: flex; gap: 6px; align-items: center; }
   .key-mini-btn { padding: 4px 8px; font-size: 12px; border-radius: 6px; }
-  textarea#geminiApiKey {
+  textarea#geminiApiKey, textarea#openrouterApiKey {
     font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
     padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
     background: var(--input-bg); color: var(--text); resize: vertical; min-height: 38px;
@@ -330,7 +330,21 @@
   </section>
 
   <section class="card">
-    <h2 data-i18n="opt.secTranslate">Dịch chuẩn hơn &amp; Gemini AI</h2>
+    <h2 data-i18n="opt.secTranslate">Dịch chuẩn hơn · Gemini AI · OpenRouter Free &amp; Dịch bài đọc</h2>
+    <label class="row">
+      <span class="label"><b>Hiện nút nổi <code>📖 Dịch ngữ cảnh</code> khi bôi đen đoạn văn</b><small>Bôi đen đoạn bất kỳ trên Coursera, Udemy hoặc web đã bật để dịch ngay (phím nhanh: <code>Alt + D</code>). Trên mọi trang web khác bạn cũng có thể bấm <b>chuột phải → Mini Ejoy: Dịch đoạn bôi đen / Dịch cả bài viết</b>.</small></span>
+      <span class="control"><input type="checkbox" id="selectionTranslate"></span>
+    </label>
+    <label class="row">
+      <span class="label"><b>Văn phong dịch bài đọc (Reading / Article)</b><small>Áp dụng khi dịch đoạn bôi đen hoặc dịch song ngữ cả bài viết (phím nhanh cả bài: <code>Alt + Shift + D</code>).</small></span>
+      <span class="control">
+        <select id="readingStyle">
+          <option value="natural">Tự nhiên &amp; thoát ý chuẩn ngữ cảnh (khuyến nghị)</option>
+          <option value="academic">Học thuật kèm thuật ngữ gốc (chuẩn Coursera/Udemy)</option>
+          <option value="concise">Cô đọng – Súc tích dễ nắm ý</option>
+        </select>
+      </span>
+    </label>
     <label class="row">
       <span class="label"><b data-i18n="opt.mergeSub">Gộp cue bị cắt đôi thành câu hoàn chỉnh</b><small>Gom các cue liền kề theo dấu câu/khoảng nghỉ trước khi dịch; dòng EN vẫn hiện đúng cue gốc.</small></span>
       <span class="control"><input type="checkbox" id="mergeSubtitles"></span>
@@ -340,11 +354,12 @@
       <span class="control"><input type="checkbox" id="protectProperNouns"></span>
     </label>
     <label class="row">
-      <span class="label"><b data-i18n="opt.engine">Engine dịch</b><small>Tự động: dùng Gemini nếu đã nhập key, hết quota/lỗi tự chuyển Google → MyMemory.</small></span>
+      <span class="label"><b data-i18n="opt.engine">Engine dịch ưu tiên</b><small>Tự động: xoay vòng qua các key Gemini → OpenRouter Free → Google → MyMemory.</small></span>
       <span class="control">
         <select id="translateEngine">
-          <option value="auto">Tự động (khuyến nghị)</option>
-          <option value="gemini">Gemini (chất lượng cao, có ngữ cảnh)</option>
+          <option value="auto">Tự động đa tầng (Gemini → OpenRouter → Google)</option>
+          <option value="gemini">Ưu tiên Gemini AI</option>
+          <option value="openrouter">Ưu tiên OpenRouter (có các model :free)</option>
           <option value="google">Google (không cần key)</option>
           <option value="mymemory">MyMemory</option>
         </select>
@@ -352,13 +367,13 @@
     </label>
     <div class="row" style="align-items:flex-start">
       <span class="label">
-        <b>Kho Gemini API key (hỗ trợ gắn nhiều key tự xoay vòng dự phòng)</b>
-        <small id="geminiKeyHint">Chưa lưu key · Có thể dán 1 hoặc nhiều key (mỗi dòng 1 key hoặc cách nhau dấu phẩy). Khi Key #1 hết hạn mức 429 hoặc lỗi, extension tự chuyển ngay sang Key #2, #3… trước khi rơi về Google Translate.</small>
+        <b>Kho Gemini API key (Google AI Studio – hỗ trợ nhiều key xoay vòng)</b>
+        <small id="geminiKeyHint">Chưa lưu key · Có thể dán 1 hoặc nhiều key (mỗi dòng 1 key hoặc cách nhau dấu phẩy). Khi Key #1 hết hạn mức 429 hoặc lỗi, extension tự chuyển ngay sang Key #2, #3…</small>
       </span>
       <span class="control" style="align-items:flex-start">
         <textarea id="geminiApiKey" rows="2" placeholder="Dán 1 hoặc nhiều key AI Studio&#10;(mỗi dòng 1 key AQ.... hoặc AIza...)" autocomplete="off" spellcheck="false" style="width:270px"></textarea>
         <button type="button" class="primary" id="saveGeminiKey">+ Thêm key</button>
-        <button type="button" class="danger" id="clearGeminiKey" title="Xoá toàn bộ các key đã lưu">Xoá hết</button>
+        <button type="button" class="danger" id="clearGeminiKey" title="Xoá toàn bộ các key Gemini đã lưu">Xoá hết</button>
       </span>
     </div>
     <div id="geminiKeyPool" class="key-pool" aria-live="polite"></div>
@@ -377,10 +392,43 @@
           <option value="gemini-2.5-flash-lite"></option>
         </datalist>
         <button type="button" id="loadGeminiModels" title="Nạp danh sách model thực tế từ Google AI Studio">🔄 Nạp model</button>
-        <button type="button" id="testGemini">🧪 Thử kho key</button>
+        <button type="button" id="testGemini">🧪 Thử kho Gemini</button>
       </span>
     </div>
     <div id="geminiTestResult" class="test-out" role="status" aria-live="polite"></div>
+
+    <div class="row" style="align-items:flex-start;margin-top:6px">
+      <span class="label">
+        <b>Kho OpenRouter API key (openrouter.ai – hỗ trợ model <code>:free</code> &amp; xoay vòng nhiều key)</b>
+        <small id="openrouterKeyHint">Chưa lưu key · Tạo key miễn phí tại openrouter.ai/keys (dạng <code>sk-or-v1-...</code>). Có thể gắn nhiều key để cộng dồn hạn mức miễn phí và dự phòng chéo với Gemini.</small>
+      </span>
+      <span class="control" style="align-items:flex-start">
+        <textarea id="openrouterApiKey" rows="2" placeholder="Dán 1 hoặc nhiều key OpenRouter&#10;(mỗi dòng 1 key sk-or-v1-...)" autocomplete="off" spellcheck="false" style="width:270px"></textarea>
+        <button type="button" class="primary" id="saveOpenRouterKey">+ Thêm key</button>
+        <button type="button" class="danger" id="clearOpenRouterKey" title="Xoá toàn bộ các key OpenRouter đã lưu">Xoá hết</button>
+      </span>
+    </div>
+    <div id="openrouterKeyPool" class="key-pool" aria-live="polite"></div>
+    <div class="row">
+      <span class="label">
+        <b>Tên model OpenRouter</b>
+        <small>Mặc định <code>openrouter/free</code> tự định tuyến sang model miễn phí đang rảnh, hoặc chọn model có đuôi <code>:free</code>.</small>
+      </span>
+      <span class="control">
+        <input type="text" id="openrouterModel" list="openrouterModelsList" placeholder="openrouter/free" style="width:225px">
+        <datalist id="openrouterModelsList">
+          <option value="openrouter/free"></option>
+          <option value="google/gemma-3-27b-it:free"></option>
+          <option value="deepseek/deepseek-chat:free"></option>
+          <option value="meta-llama/llama-3.3-70b-instruct:free"></option>
+          <option value="qwen/qwen3-32b:free"></option>
+          <option value="mistralai/mistral-small-3.1-24b-instruct:free"></option>
+        </datalist>
+        <button type="button" id="loadOpenRouterModels" title="Nạp danh sách các model miễn phí (:free) hiện có trên OpenRouter">🔄 Nạp model Free</button>
+        <button type="button" id="testOpenRouter">🧪 Thử OpenRouter</button>
+      </span>
+    </div>
+    <div id="openrouterTestResult" class="test-out" role="status" aria-live="polite"></div>
     <p class="hint privacy">
       🔒 <b>Ghi chú riêng tư &amp; Xoay vòng key:</b> Các key chỉ lưu cục bộ trong <code>storage.local</code> (không đồng bộ đám mây). Khi có nhiều key, extension ưu tiên gọi Key #1; nếu Key #1 chạm giới hạn 429 (nghỉ 5 phút) hoặc lỗi (nghỉ 30 phút), hệ thống tự động xoay ngay sang Key #2, #3… Chỉ khi <b>tất cả</b> key trong kho đều tạm nghỉ thì mới rơi về Google Translate → MyMemory để bài học không bao giờ đứt quãng.
     </p>

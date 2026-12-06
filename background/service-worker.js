@@ -13,6 +13,20 @@ import {
   listGeminiModels,
 } from "../lib/translate.js";
 import {
+  getOpenRouterKeyStatus,
+  setOpenRouterSecret,
+  addOpenRouterKeys,
+  removeOpenRouterKeyAt,
+  promoteOpenRouterKeyAt,
+  testOpenRouterConnection,
+  listOpenRouterModels,
+} from "../lib/openrouter.js";
+import {
+  translateSelectionPassage,
+  translateArticleBatch,
+  readingCacheClear,
+} from "../lib/reading-ai.js";
+import {
   getGlossary,
   saveGlossary,
   upsertGlossaryEntry,
@@ -77,6 +91,7 @@ const CONTENT_JS_FILES = [
   "content/ai-modal.js",
   "content/word-popup.js",
   "content/player-controls.js",
+  "content/reading-translator.js",
   "content/main.js",
 ];
 
@@ -185,11 +200,90 @@ async function fetchText(url) {
   }
 }
 
-// Đồng bộ lại danh sách trang tự bật khi khởi động service worker
+async function dispatchReadingCommandToTab(tabId, payload = {}) {
+  if (tabId == null || !chrome.tabs) {
+    return { ok: false, error: "Không tìm thấy tab hiện tại." };
+  }
+  const message = { type: "reading-command", ...payload };
+  try {
+    const first = await chrome.tabs.sendMessage(tabId, message);
+    if (first && first.ok) return first;
+  } catch (e) {
+    /* Tab chưa nạp reading-translator.js -> tự tiêm nhanh qua quyền activeTab */
+  }
+  if (chrome.scripting && chrome.scripting.executeScript) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: [
+          "lib/languages.js",
+          "lib/settings-schema.js",
+          "content/reading-translator.js",
+        ],
+      });
+      const second = await chrome.tabs.sendMessage(tabId, message);
+      if (second) return second;
+    } catch (injErr) {
+      return {
+        ok: false,
+        error:
+          "Không thể chèn bộ dịch vào trang hệ thống này (hãy thử trên trang web http/https thông thường).",
+      };
+    }
+  }
+  return { ok: false, error: "Không gửi được lệnh dịch bài viết tới trang." };
+}
+
+function setupContextMenus() {
+  if (!chrome.contextMenus || !chrome.contextMenus.create) return;
+  try {
+    chrome.contextMenus.removeAll(() => {
+      const ignoreErr = () => {
+        void (chrome.runtime && chrome.runtime.lastError);
+      };
+      chrome.contextMenus.create(
+        {
+          id: "mini-ejoy-translate-selection",
+          title: "📖 Mini Ejoy: Dịch đoạn bôi đen (chuẩn ngữ cảnh)",
+          contexts: ["selection"],
+        },
+        ignoreErr
+      );
+      chrome.contextMenus.create(
+        {
+          id: "mini-ejoy-translate-article",
+          title: "📰 Mini Ejoy: Dịch song ngữ cả bài viết này",
+          contexts: ["page", "frame"],
+        },
+        ignoreErr
+      );
+    });
+  } catch (e) {}
+}
+
+if (chrome.contextMenus && chrome.contextMenus.onClicked) {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (!tab || tab.id == null) return;
+    if (info.menuItemId === "mini-ejoy-translate-selection") {
+      dispatchReadingCommandToTab(tab.id, {
+        action: "translate-selection",
+        fallbackText: info.selectionText || "",
+      }).catch(() => {});
+    } else if (info.menuItemId === "mini-ejoy-translate-article") {
+      dispatchReadingCommandToTab(tab.id, {
+        action: "translate-article",
+      }).catch(() => {});
+    }
+  });
+}
+
+// Đồng bộ lại danh sách trang tự bật & menu chuột phải khi khởi động service worker
 syncDynamicContentScripts().catch(() => {});
+setupContextMenus();
 if (chrome.runtime && chrome.runtime.onInstalled) {
   chrome.runtime.onInstalled.addListener(() => {
     syncDynamicContentScripts().catch(() => {});
+    setupContextMenus();
   });
 }
 if (chrome.runtime && chrome.runtime.onStartup) {
@@ -220,6 +314,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           to: msg.to || "vi",
           engine: msg.engine || "auto",
           geminiModel: msg.geminiModel,
+          openrouterModel: msg.openrouterModel,
           protectProperNouns: !!msg.protectProperNouns,
           context: msg.context || {},
         });
@@ -231,6 +326,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           to: msg.to || "vi",
           engine: msg.engine || "auto",
           geminiModel: msg.geminiModel,
+          openrouterModel: msg.openrouterModel,
           protectProperNouns: !!msg.protectProperNouns,
           context: msg.context || {},
         });
@@ -254,6 +350,50 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return await testGeminiConnection({ apiKey: msg.apiKey, model: msg.model });
       case "gemini-list-models":
         return await listGeminiModels(msg.apiKey);
+
+      case "openrouter-key-status":
+        return { ok: true, ...(await getOpenRouterKeyStatus()) };
+      case "openrouter-save-key":
+        return { ok: true, ...(await setOpenRouterSecret(msg.apiKey)) };
+      case "openrouter-add-keys":
+        return { ok: true, ...(await addOpenRouterKeys(msg.apiKey)) };
+      case "openrouter-remove-key":
+        return { ok: true, ...(await removeOpenRouterKeyAt(msg.index)) };
+      case "openrouter-promote-key":
+        return { ok: true, ...(await promoteOpenRouterKeyAt(msg.index)) };
+      case "openrouter-test-key":
+        return await testOpenRouterConnection({ apiKey: msg.apiKey, model: msg.model });
+      case "openrouter-list-models":
+        return await listOpenRouterModels(msg.apiKey);
+
+      case "reading-translate-selection":
+        return await translateSelectionPassage({
+          text: msg.text,
+          from: msg.from || "auto",
+          to: msg.to || "vi",
+          style: msg.style || "natural",
+          engine: msg.engine || "auto",
+          geminiModel: msg.geminiModel,
+          openrouterModel: msg.openrouterModel,
+          context: msg.context || {},
+          forceRefresh: !!msg.forceRefresh,
+        });
+      case "reading-translate-article-batch":
+        return await translateArticleBatch({
+          blocks: msg.blocks || [],
+          from: msg.from || "auto",
+          to: msg.to || "vi",
+          style: msg.style || "natural",
+          engine: msg.engine || "auto",
+          geminiModel: msg.geminiModel,
+          openrouterModel: msg.openrouterModel,
+          context: msg.context || {},
+        });
+      case "trigger-reading-in-tab":
+        return await dispatchReadingCommandToTab(msg.tabId, {
+          action: msg.action || "translate-selection",
+          fallbackText: msg.fallbackText || "",
+        });
 
       case "glossary-get":
         return { ok: true, entries: await getGlossary() };
@@ -420,15 +560,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "cache-stats":
         return { ok: true, ...(await cacheStats()) };
       case "clear-translate-cache":
-        await Promise.all([cacheClear(), aiCacheClear()]);
+        await Promise.all([cacheClear(), aiCacheClear(), readingCacheClear()]);
         return { ok: true };
       case "wipe-all-data": {
         await Promise.all([
           cacheClear(),
           aiCacheClear(),
+          readingCacheClear(),
           vocabClear(),
           bookmarkClear(),
           setGeminiSecret(""),
+          setOpenRouterSecret(""),
         ]);
         try {
           await chrome.storage.local.clear();

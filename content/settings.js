@@ -16,6 +16,9 @@
     ME.config.targetLang = current.targetLang || "vi";
     ME.config.translateEngine = current.translateEngine;
     ME.config.geminiModel = current.geminiModel;
+    ME.config.openrouterModel = current.openrouterModel || "openrouter/free";
+    ME.config.selectionTranslate = current.selectionTranslate !== false;
+    ME.config.readingStyle = current.readingStyle || "natural";
     ME.config.showOriginal = showOrig;
     ME.config.showEnglish = showOrig;
     ME.config.showVietnamese = current.showVietnamese;

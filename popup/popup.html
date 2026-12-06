@@ -73,8 +73,9 @@
   <label class="row">
     <span data-i18n="popup.engine">Engine dịch</span>
     <select id="translateEngine">
-      <option value="auto" data-i18n="popup.engineAuto">Tự động</option>
+      <option value="auto" data-i18n="popup.engineAuto">Tự động (AI)</option>
       <option value="gemini">Gemini AI</option>
+      <option value="openrouter">OpenRouter Free</option>
       <option value="google">Google</option>
       <option value="mymemory">MyMemory</option>
     </select>
@@ -82,6 +83,8 @@
 </div>
 
 <div class="tools">
+  <button id="translateSelectionBtn" class="primary" type="button" title="Dịch đoạn đang bôi đen theo ngữ cảnh (Alt+D)">📖 Dịch đoạn bôi đen</button>
+  <button id="translateArticleBtn" class="primary" type="button" title="Dịch song ngữ cả bài đọc trên trang này (Alt+Shift+D)">📰 Dịch cả bài đọc</button>
   <button id="pickSubtitle" type="button" data-i18n="popup.pickSub">🎯 Chọn phụ đề</button>
   <button id="loadSrt" type="button" data-i18n="popup.loadSrt">📂 Nạp .srt/.vtt</button>
   <button id="copyReport" type="button" data-i18n="popup.copyReport">📋 Báo cáo trang</button>

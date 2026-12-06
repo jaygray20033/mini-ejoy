@@ -64,6 +64,7 @@
       to: effectiveToLang(),
       engine: ME.config.translateEngine || "auto",
       geminiModel: ME.config.geminiModel || "gemini-2.5-flash",
+      openrouterModel: ME.config.openrouterModel || "openrouter/free",
       protectProperNouns: !!ME.config.protectProperNouns,
       context: context || (ME.util && ME.util.getPageContext ? ME.util.getPageContext() : {}),
     };
@@ -73,7 +74,12 @@
     const from = effectiveFromLang(text);
     const to = effectiveToLang();
     const engine = ME.config.translateEngine || "auto";
-    const model = engine === "gemini" || engine === "auto" ? ME.config.geminiModel || "" : "";
+    const model =
+      engine === "openrouter"
+        ? ME.config.openrouterModel || ""
+        : engine === "gemini" || engine === "auto"
+          ? `${ME.config.geminiModel || ""}:${ME.config.openrouterModel || ""}`
+          : "";
     const pn = ME.config.protectProperNouns ? "1" : "0";
     return `${from}|${to}|${engine}|${model}|${pn}|g${glossaryRev}|${text}`;
   }

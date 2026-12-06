@@ -38,6 +38,9 @@
     "maxWidth",
     "translateEngine",
     "geminiModel",
+    "openrouterModel",
+    "selectionTranslate",
+    "readingStyle",
     "theme",
     "uiLang",
     "debug",
@@ -95,6 +98,11 @@
       maxWidth: Number($("maxWidth").value),
       translateEngine: $("translateEngine").value,
       geminiModel: $("geminiModel").value.trim() || S.DEFAULTS.geminiModel,
+      openrouterModel: $("openrouterModel")
+        ? $("openrouterModel").value.trim() || S.DEFAULTS.openrouterModel
+        : S.DEFAULTS.openrouterModel,
+      selectionTranslate: $("selectionTranslate") ? $("selectionTranslate").checked : true,
+      readingStyle: $("readingStyle") ? $("readingStyle").value : "natural",
       theme: $("theme").value,
       uiLang: $("uiLang").value,
       debug: $("debug").checked,
@@ -129,6 +137,15 @@
     $("maxWidth").value = s.maxWidth;
     $("translateEngine").value = s.translateEngine;
     $("geminiModel").value = s.geminiModel || S.DEFAULTS.geminiModel;
+    if ($("openrouterModel")) {
+      $("openrouterModel").value = s.openrouterModel || S.DEFAULTS.openrouterModel;
+    }
+    if ($("selectionTranslate")) {
+      $("selectionTranslate").checked = s.selectionTranslate !== false;
+    }
+    if ($("readingStyle")) {
+      $("readingStyle").value = s.readingStyle || "natural";
+    }
     $("theme").value = s.theme || "auto";
     $("uiLang").value = s.uiLang || "vi";
     $("debug").checked = !!s.debug;
@@ -591,6 +608,256 @@
     }
   }
 
+  // --- Kho OpenRouter API key (hỗ trợ model :free & xoay vòng nhiều key) ---
+  const FALLBACK_OR_MODELS = [
+    "openrouter/free",
+    "google/gemma-3-27b-it:free",
+    "deepseek/deepseek-chat:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "qwen/qwen3-32b:free",
+    "mistralai/mistral-small-3.1-24b-instruct:free",
+  ];
+
+  function populateOpenRouterModelList(models) {
+    const listEl = $("openrouterModelsList");
+    if (!listEl) return;
+    const merged = [...new Set([...(Array.isArray(models) ? models : []), ...FALLBACK_OR_MODELS])];
+    listEl.replaceChildren();
+    for (const m of merged) {
+      const opt = document.createElement("option");
+      opt.value = m;
+      listEl.appendChild(opt);
+    }
+  }
+
+  function renderOpenRouterKeyPool(keysInfo) {
+    const wrap = $("openrouterKeyPool");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    const list = Array.isArray(keysInfo) ? keysInfo : [];
+    if (!list.length) {
+      wrap.classList.remove("has-items");
+      return;
+    }
+    wrap.classList.add("has-items");
+
+    for (const item of list) {
+      const row = document.createElement("div");
+      row.className = "key-item";
+
+      const left = document.createElement("div");
+      left.className = "key-left";
+
+      const rank = document.createElement("span");
+      rank.className = "key-rank";
+      rank.textContent = item.index === 0 ? "★ Chính #1" : `Dự phòng #${item.index + 1}`;
+      left.appendChild(rank);
+
+      const code = document.createElement("code");
+      code.textContent = item.maskedHint;
+      left.appendChild(code);
+
+      const state = document.createElement("span");
+      if (item.status === "error") {
+        state.className = "key-state error";
+        state.textContent =
+          item.reason === "CREDITS" ? "Model cần trả phí (hãy chọn :free)" : "Lỗi key (đang bỏ qua)";
+      } else if (item.status === "cooldown") {
+        state.className = "key-state cooldown";
+        const mins = Math.max(1, Math.ceil((item.coolingSec || 60) / 60));
+        state.textContent = `Tạm nghỉ ~${mins}p (${item.reason === "QUOTA" ? "hết quota 429" : "tạm lỗi"})`;
+      } else {
+        state.className = "key-state ready";
+        state.textContent = "Sẵn sàng";
+      }
+      left.appendChild(state);
+
+      const actions = document.createElement("div");
+      actions.className = "key-actions";
+
+      if (item.index > 0) {
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "key-mini-btn";
+        upBtn.textContent = "↑ Ưu tiên #1";
+        upBtn.addEventListener("click", async () => {
+          const res = await send({ type: "openrouter-promote-key", index: item.index });
+          if (res && res.ok) {
+            await refreshOpenRouterKeyStatus(false);
+            setStatus(`Đã đưa ${item.maskedHint} lên làm key OpenRouter chính #1`, "ok");
+          }
+        });
+        actions.appendChild(upBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "key-mini-btn danger";
+      delBtn.textContent = "✕";
+      delBtn.addEventListener("click", async () => {
+        const res = await send({ type: "openrouter-remove-key", index: item.index });
+        if (res && res.ok) {
+          await refreshOpenRouterKeyStatus(false);
+          setStatus(`Đã xoá key OpenRouter ${item.maskedHint}`, "ok");
+        }
+      });
+      actions.appendChild(delBtn);
+
+      row.append(left, actions);
+      wrap.appendChild(row);
+    }
+  }
+
+  async function refreshOpenRouterKeyStatus(fetchModelsIfHasKey = false) {
+    if (!$("openrouterKeyHint")) return;
+    const res = await send({ type: "openrouter-key-status" });
+    const hint = $("openrouterKeyHint");
+    const input = $("openrouterApiKey");
+    if (res && res.ok && res.hasKey) {
+      const count = res.count || (Array.isArray(res.keys) ? res.keys.length : 1);
+      renderOpenRouterKeyPool(res.keys || []);
+      hint.textContent =
+        count > 1
+          ? `Đang lưu ${count} key OpenRouter tự xoay vòng dự phòng trong storage.local.`
+          : `Đang lưu 1 key OpenRouter (${res.maskedHint}) · Có thể dán thêm key khác để dự phòng hết hạn mức.`;
+      input.placeholder = "Dán thêm 1 hoặc nhiều key OpenRouter\n(mỗi dòng 1 key sk-or-v1-...)";
+      if (fetchModelsIfHasKey) {
+        const mRes = await send({ type: "openrouter-list-models" });
+        if (mRes && mRes.ok && Array.isArray(mRes.models) && mRes.models.length) {
+          populateOpenRouterModelList(mRes.models);
+        }
+      }
+    } else {
+      renderOpenRouterKeyPool([]);
+      hint.textContent =
+        "Chưa lưu key · Tạo key miễn phí tại openrouter.ai/keys (dạng sk-or-v1-...), dùng với openrouter/free hoặc model :free.";
+      input.placeholder = "Dán 1 hoặc nhiều key OpenRouter\n(mỗi dòng 1 key sk-or-v1-...)";
+    }
+  }
+
+  async function saveOpenRouterKey() {
+    const val = $("openrouterApiKey").value.trim();
+    if (!val) {
+      setStatus("Hãy dán ít nhất 1 OpenRouter key vào ô trước khi bấm + Thêm key", "err");
+      return;
+    }
+    const res = await send({ type: "openrouter-add-keys", apiKey: val });
+    if (res && res.ok) {
+      $("openrouterApiKey").value = "";
+      await refreshOpenRouterKeyStatus(true);
+      const added = Number(res.addedCount) || 0;
+      const total = Number(res.count) || 1;
+      setStatus(
+        added > 0
+          ? `Đã thêm ${added} key OpenRouter mới (tổng kho: ${total} key)`
+          : `Key này đã có sẵn trong kho OpenRouter (${total} key)`,
+        "ok"
+      );
+    } else {
+      setStatus((res && res.error) || "Không lưu được OpenRouter key", "err");
+    }
+  }
+
+  async function clearOpenRouterKey() {
+    const res = await send({ type: "openrouter-save-key", apiKey: "" });
+    $("openrouterApiKey").value = "";
+    $("openrouterTestResult").className = "test-out";
+    $("openrouterTestResult").textContent = "";
+    if (res && res.ok) {
+      await refreshOpenRouterKeyStatus(false);
+      setStatus("Đã xoá toàn bộ kho OpenRouter key", "ok");
+    }
+  }
+
+  async function loadOpenRouterModels() {
+    const btn = $("loadOpenRouterModels");
+    const box = $("openrouterTestResult");
+    const typedKey = $("openrouterApiKey").value.trim();
+    btn.disabled = true;
+    btn.textContent = "Đang nạp…";
+    box.className = "test-out";
+    box.textContent = "";
+
+    if (typedKey) {
+      const saveRes = await send({ type: "openrouter-add-keys", apiKey: typedKey });
+      if (saveRes && saveRes.ok) {
+        $("openrouterApiKey").value = "";
+        await refreshOpenRouterKeyStatus(false);
+      }
+    }
+
+    const res = await send({ type: "openrouter-list-models" });
+    btn.disabled = false;
+    btn.textContent = "🔄 Nạp model Free";
+
+    if (res && res.ok && Array.isArray(res.models) && res.models.length) {
+      populateOpenRouterModelList(res.models);
+      box.className = "test-out ok";
+      box.textContent = `✓ Đã nạp ${res.models.length} model OpenRouter miễn phí (:free) — gợi ý hàng đầu: ${res.models.slice(0, 4).join(", ")}.`;
+    } else {
+      box.className = "test-out err";
+      box.textContent = `✕ ${(res && res.error) || "Không lấy được danh sách model từ OpenRouter."}`;
+    }
+  }
+
+  async function testOpenRouter() {
+    const btn = $("testOpenRouter");
+    const box = $("openrouterTestResult");
+    const typedKey = $("openrouterApiKey").value.trim();
+    const model = ($("openrouterModel").value || "").trim() || S.DEFAULTS.openrouterModel;
+
+    btn.disabled = true;
+    btn.textContent = "Đang thử…";
+    box.className = "test-out";
+    box.textContent = "";
+
+    if (typedKey) {
+      const saveRes = await send({ type: "openrouter-add-keys", apiKey: typedKey });
+      if (!saveRes || !saveRes.ok) {
+        btn.disabled = false;
+        btn.textContent = "🧪 Thử OpenRouter";
+        box.className = "test-out err";
+        box.textContent = `✕ ${(saveRes && saveRes.error) || "Không lưu được OpenRouter key."}`;
+        return;
+      }
+      $("openrouterApiKey").value = "";
+    }
+
+    const res = await send({ type: "openrouter-test-key", model });
+    btn.disabled = false;
+    btn.textContent = "🧪 Thử OpenRouter";
+    await refreshOpenRouterKeyStatus(false);
+
+    const perKeyLines =
+      res && Array.isArray(res.keyResults) && res.keyResults.length > 1
+        ? "\n" +
+          res.keyResults
+            .map((r) =>
+              r.ok
+                ? `  • Key #${r.index} (${r.maskedHint}): ✓ OK (${r.model} · ${r.latencyMs} ms)`
+                : `  • Key #${r.index} (${r.maskedHint}): ✕ ${r.error}`
+            )
+            .join("\n")
+        : "";
+
+    if (res && res.ok) {
+      if (Array.isArray(res.availableModels) && res.availableModels.length) {
+        populateOpenRouterModelList(res.availableModels);
+      }
+      if (res.recommendedModel && res.recommendedModel !== model) {
+        $("openrouterModel").value = res.recommendedModel;
+        queueSave();
+      }
+      const poolSummary =
+        res.totalKeys > 1 ? `${res.workingKeys}/${res.totalKeys} key hoạt động · ` : "";
+      box.className = "test-out ok";
+      box.textContent = `✓ OpenRouter kết nối thành công (${poolSummary}${res.model} · ${res.latencyMs} ms) — Dịch thử: "${res.sample}"${perKeyLines}`;
+    } else {
+      box.className = "test-out err";
+      box.textContent = `✕ ${(res && res.error) || "Không kết nối được tới OpenRouter."}${perKeyLines}`;
+    }
+  }
+
   // --- Quản lý Glossary ---
   function renderGlossary() {
     const wrap = $("glossaryList");
@@ -990,6 +1257,13 @@
     }
     $("testGemini").addEventListener("click", testGemini);
 
+    if ($("saveOpenRouterKey")) {
+      $("saveOpenRouterKey").addEventListener("click", saveOpenRouterKey);
+      $("clearOpenRouterKey").addEventListener("click", clearOpenRouterKey);
+      $("loadOpenRouterModels").addEventListener("click", loadOpenRouterModels);
+      $("testOpenRouter").addEventListener("click", testOpenRouter);
+    }
+
     $("gMode").addEventListener("change", () => {
       const isMap = $("gMode").value === "map";
       $("gTarget").disabled = !isMap;
@@ -1047,6 +1321,7 @@
       await persist(current);
       await Promise.all([
         refreshGeminiKeyStatus(),
+        refreshOpenRouterKeyStatus(),
         loadGlossary(),
         loadSiteRules(),
         loadCustomSites(),
@@ -1084,6 +1359,7 @@
     });
 
     refreshGeminiKeyStatus(true);
+    refreshOpenRouterKeyStatus(true);
     loadGlossary();
     loadSiteRules();
     loadCustomSites();
