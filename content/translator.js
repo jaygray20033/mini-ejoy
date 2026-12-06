@@ -5,12 +5,13 @@
 // - Tự vô hiệu hoá cache trong trang khi người dùng cập nhật Glossary hoặc đổi engine/model
 (() => {
   const ME = window.MiniEjoy;
-  const MAX_CONCURRENT = 2;
+  const MAX_CONCURRENT = 4;
   const TIMEOUT_MS = 16000;
   const BATCH_TIMEOUT_MS = 22000;
   const GLOSSARY_KEY = "miniEjoyGlossaryV1";
 
-  const pending = new Map(); // cacheKey -> Promise<string|null>
+  const pending = new Map(); // cacheKey -> Promise<string|null> (chỉ cho câu đơn trực tiếp)
+  const batchKeysInFlight = new Set(); // tách riêng với pending để prefetch lô 12 câu KHÔNG bao giờ chặn câu đang phát!
   const queue = [];
   const glossaryListeners = new Set();
   let active = 0;
@@ -143,7 +144,8 @@
     if (pending.has(key)) return pending.get(key);
 
     const promise = new Promise((resolve) => {
-      queue.push({ text: value, key, context, resolve });
+      // Đưa câu đang phát hiện tại lên ĐẦU hàng đợi (LIFO) để không phải chờ sau các câu cũ đã trôi qua
+      queue.unshift({ text: value, key, context, resolve });
       pump();
     });
     pending.set(key, promise);
@@ -151,7 +153,8 @@
   }
 
   // Dịch trước theo lô (8–12 câu một lần qua service worker translate-batch).
-  // Với Gemini: chỉ tốn 1 request cho cả lô câu sắp phát, có đầy đủ ngữ cảnh khoá/bài.
+  // Tách riêng batchKeysInFlight khỏi pending để nếu video chạm tới câu đang nằm trong lô chậm,
+  // request() trực tiếp vẫn bắn câu đơn về ngay tức thì (~150 ms) thay vì chờ cả lô 12 câu!
   function prefetchBatch(texts, context) {
     if (!Array.isArray(texts) || !texts.length) return Promise.resolve();
     if (batchInFlight || pending.size > 30) return Promise.resolve();
@@ -162,7 +165,9 @@
       const val = String(raw || "").trim();
       if (!val) continue;
       const k = cacheKey(val);
-      if (ME.cache.get(k) || pending.has(k) || keys.includes(k)) continue;
+      if (ME.cache.get(k) || pending.has(k) || batchKeysInFlight.has(k) || keys.includes(k)) {
+        continue;
+      }
       unique.push(val);
       keys.push(k);
       if (unique.length >= 12) break;
@@ -172,14 +177,7 @@
 
     const opts = currentPayloadOptions(context);
     batchInFlight = true;
-
-    let resolvers = [];
-    unique.forEach((val, idx) => {
-      const p = new Promise((resolve) => {
-        resolvers[idx] = resolve;
-      });
-      pending.set(keys[idx], p);
-    });
+    keys.forEach((k) => batchKeysInFlight.add(k));
 
     return new Promise((done) => {
       let settled = false;
@@ -189,11 +187,10 @@
         clearTimeout(timer);
         batchInFlight = false;
         for (let i = 0; i < unique.length; i++) {
+          batchKeysInFlight.delete(keys[i]);
           const item = items && items[i];
           const tr = item && typeof item.translated === "string" && item.translated ? item.translated : null;
           if (tr) ME.cache.set(keys[i], tr);
-          pending.delete(keys[i]);
-          resolvers[i](tr);
         }
         done();
       };

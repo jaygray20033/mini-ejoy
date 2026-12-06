@@ -41,6 +41,7 @@
     playStartedAt: 0,
     hintShown: false,
     transcript: null,
+    transcriptKey: "",
     mergedTranscript: null,
     transcriptUrlTried: "",
     seenCues: [], // [{ index, start, end, text, viText }] cho trang không có VTT (Udemy/YouTube)
@@ -66,6 +67,7 @@
   let lastActiveSentenceForShadow = "";
   let pendingJumpSec = parseHashJumpSec();
   let lastRawCue = null;
+  let lastPosTickAt = -Infinity;
   let networkDegraded = false;
   let lastOfflineToastAt = -Infinity;
   let onlineListenerBound = false;
@@ -107,27 +109,28 @@
     let lastHit = null;
     const D = ME.detectors || {};
 
-    function getChain() {
-      const base = [
-        D.savedRule,
-        D.presets,
-        D.textTracks,
-        D.vttTrack,
-        D.domHeuristic,
-        D.subtitleFile,
-      ].filter(Boolean);
-      // Nếu người học chủ động nạp file .srt/.vtt rời thì ưu tiên file rời lên đầu
-      if (D.subtitleFile && D.subtitleFile.hasLoadedFile && D.subtitleFile.hasLoadedFile()) {
-        return [D.subtitleFile, ...base.filter((d) => d !== D.subtitleFile)];
-      }
-      return base;
-    }
-
     const matchedPreset = D.presets && D.presets.matchPreset ? D.presets.matchPreset() : null;
     const presetLegacy =
       matchedPreset && matchedPreset.legacySiteKey && ME.sites
         ? ME.sites[matchedPreset.legacySiteKey]
         : null;
+
+    function getChain() {
+      // Trên các trang đã có Preset chuẩn (YouTube, Udemy, Coursera, Bilibili...),
+      // KHÔNG rơi xuống domHeuristic lúc video đang nghỉ im lặng để tránh bắt nhầm chữ rác / nóc khung player!
+      const base = [
+        D.savedRule,
+        D.presets,
+        D.textTracks,
+        D.vttTrack,
+        matchedPreset ? null : D.domHeuristic,
+        D.subtitleFile,
+      ].filter(Boolean);
+      if (D.subtitleFile && D.subtitleFile.hasLoadedFile && D.subtitleFile.hasLoadedFile()) {
+        return [D.subtitleFile, ...base.filter((d) => d !== D.subtitleFile)];
+      }
+      return base;
+    }
 
     const uAdapter = {
       id: "universal",
@@ -248,6 +251,14 @@
         }
         if (presetLegacy && presetLegacy.getCues) return presetLegacy.getCues();
         return [];
+      },
+
+      getTranscriptKey() {
+        if (lastHit && typeof lastHit.getTranscriptKey === "function") {
+          return lastHit.getTranscriptKey();
+        }
+        if (presetLegacy && presetLegacy.getTranscriptKey) return presetLegacy.getTranscriptKey();
+        return "";
       },
 
       getVttUrl() {
@@ -405,6 +416,7 @@
     life.playStartedAt = 0;
     life.hintShown = false;
     life.transcript = null;
+    life.transcriptKey = "";
     life.mergedTranscript = null;
     life.transcriptUrlTried = "";
     life.seenCues = [];
@@ -1027,6 +1039,9 @@
     if (state.enabled && state.currentText && C.showVietnamese && C.mergeSubtitles !== false) {
       onCueChanged(state.currentText, true);
     }
+    // Dịch đón đầu ngay lập tức lô 12 câu đầu tiên vừa tải xong transcript (không đợi nhịp 2.5s)
+    lastPrefetchAt = -Infinity;
+    prefetchUpcoming(performance.now());
     notifyListeners();
   }
 
@@ -1064,7 +1079,7 @@
 
   function prefetchUpcoming(now) {
     if (!state.enabled || !C.showVietnamese || !state.video) return;
-    if (now - lastPrefetchAt < 2500) return;
+    if (now - lastPrefetchAt < 1200) return;
 
     const t = state.video.currentTime || 0;
     const pageCtx = ME.util.getPageContext ? ME.util.getPageContext() : {};
@@ -1165,10 +1180,13 @@
     applyNativeVisibility();
     maybeApplyPendingJump(state.video);
 
-    if (state.video && !life.transcript && adapter.getCues) {
+    // Tự nạp / cập nhật ngay khi bắt được gói phụ đề mới (vd XHR timedtext của YouTube vừa tải xong)
+    const curTrKey = adapter.getTranscriptKey ? adapter.getTranscriptKey() : "";
+    if (state.video && adapter.getCues && (!life.transcript || (curTrKey && curTrKey !== life.transcriptKey))) {
       const syncCues = adapter.getCues();
       if (syncCues && syncCues.length) {
         life.transcript = syncCues;
+        life.transcriptKey = curTrKey;
         rebuildMergedTranscript();
       }
     }
@@ -1185,13 +1203,19 @@
     if (state.sentenceText && !hasFullTranscript() && state.video) {
       recordSeenSentence(state.sentenceText, state.viText);
     }
-    if (text !== state.currentText) onCueChanged(text);
+    const cueChanged = text !== state.currentText;
+    if (cueChanged) onCueChanged(text);
 
     handleLoopAndShadowing();
     maybeCaptionHint(now, text);
     maybeLoadTranscript(now);
     prefetchUpcoming(now);
-    ME.overlay.position();
+
+    // Chỉ đo lại getBoundingClientRect() khi vừa đổi câu hoặc mỗi 600ms để loại bỏ hoàn toàn khựng hình 60fps!
+    if (cueChanged || now - lastPosTickAt >= 600) {
+      lastPosTickAt = now;
+      ME.overlay.position();
+    }
   }
 
   function toggle() {

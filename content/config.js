@@ -41,8 +41,8 @@
     udemyBottomOffset: 80, // px dự phòng khi không tìm thấy element caption
     youtubeBottomOffset: 64, // px từ đáy player YouTube khi thanh điều khiển tự ẩn
     youtubeControlsOffset: 96, // px từ đáy player YouTube khi thanh điều khiển đang hiện
-    youtubeDebounceMs: 350, // chờ chữ YouTube ổn định (300-400 ms) rồi mới dịch
-    youtubeMaxWaitMs: 2200, // tối đa chờ khi phụ đề tự động chạy liên tục không nghỉ
+    youtubeDebounceMs: 250, // chờ chữ YouTube ổn định ngắn gọn (~250 ms) để giảm độ trễ
+    youtubeMaxWaitMs: 1100, // ngắt phát câu sớm (~1.1s) khi người nói liên tục không nghỉ
     checkIntervalMs: 100,
     cacheMax: 500,
     prefetchCount: 12, // số cue dịch trước (khi lấy được danh sách cue/VTT)

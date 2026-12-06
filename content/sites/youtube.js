@@ -1,10 +1,11 @@
-// Adapter YouTube.
-// YouTube KHÔNG dùng video.textTracks/<track> mà tự vẽ phụ đề bằng DOM:
-//   #ytp-caption-window-container -> .caption-window[lang="en"] -> .captions-text
-//   -> .caption-visual-line -> .ytp-caption-segment
-// Phụ đề tự động (ASR) cuộn từng cụm từ liên tục và thiếu dấu câu -> cần chờ chữ ổn định
-// (debounce ~350 ms) và ghép dòng vừa cuộn thành câu hoàn chỉnh trước khi dịch.
-// Mọi selector của YouTube tập trung tại SELECTORS bên dưới để dễ bảo trì khi YouTube đổi giao diện.
+// Adapter YouTube (v1.0.1 – TimedText 0ms Lookahead + Fast Anti-Garbage DOM Fallback).
+// 1) Ưu tiên số 1 (trên YouTube thật): đọc URL captionTracks từ youtube-bridge.js (data-mini-ejoy-yt-tracks),
+//    tải trước toàn bộ phụ đề JSON3 để:
+//    - Dịch đón đầu (prefetch) theo lô 12 câu trước 45 giây -> hiện phụ đề 0 ms ngay khi người nói mở lời!
+//    - Ngắt câu gọn gàng (<= 95 ký tự), cắt bỏ phần chồng lấp thời gian của ASR rollup, không bao giờ dồn chữ rác.
+// 2) Dự phòng số 2 (khi chưa tải xong JSON3 hoặc YouTube chặn track URL): đọc DOM trực tiếp
+//    với lọc thông báo cài đặt ("Click ⚙️ for settings"), giới hạn tối đa 1 dòng cuộn trước (~115 ký tự),
+//    và ngắt phát nhanh (~250 ms nghỉ / ~1.1s nói liên tục) để bám sát giọng nói.
 (() => {
   const ME = window.MiniEjoy;
 
@@ -27,10 +28,15 @@
     miniplayerActive: "ytd-miniplayer[active], .ytp-miniplayer-ui",
   };
 
-  const CLEAR_DELAY_MS = 240;
-  const UTTERANCE_BREAK_MS = 1100;
-  const SILENCE_RESET_MS = 1800;
-  const MAX_SENTENCE_CHARS = 180;
+  // Các dòng thông báo hệ thống của YouTube hay hiện trong .caption-window khi vừa bật CC -> bỏ qua hoàn toàn!
+  const YT_BANNER_NOISE_RE =
+    /click\s+.*for\s+settings|nhấn\s+vào\s+.*cài\s+đặt|subtitles\/closed\s+captions|phụ\s+đề\/phụ\s+đề\s+ẩn|auto-translate|dịch\s+tự\s+động|\benglish\s*\(auto-generated\)\s*>>|\btiếng\s+anh\s*\(tự\s+động\s+tạo\)/i;
+
+  const CLEAR_DELAY_MS = 220;
+  const UTTERANCE_BREAK_MS = 950;
+  const SILENCE_RESET_MS = 1500;
+  const MAX_SENTENCE_CHARS = 115;
+  const TIMED_LOOKAHEAD_SEC = 0.14; // Hiện sớm 140 ms để khớp ngay âm tiết đầu tiên của người nói
   const DANGLING_END_RE =
     /\b(a|an|the|my|your|his|her|our|their|its|to|of|in|on|at|for|with|by|from|into|and|or|but|that|which|who|is|are|was|were|be|been|have|has|had|do|does|did|will|would|can|could|should)$/i;
 
@@ -48,8 +54,17 @@
     lastVideoTime: -1,
   };
 
+  // Trạng thái phụ đề TimedText tải trước (JSON3) cho video hiện tại
+  const timedState = {
+    key: "", // `${videoId}|${lang}`
+    status: "idle", // idle | loading | ready | error
+    cues: [], // [{ start, end, text }]
+    lang: "",
+  };
+
   let navBound = false;
   let navNotify = null;
+  let lastDetectedLang = "";
 
   function resetStabilizer() {
     stab.rawKey = "";
@@ -65,13 +80,19 @@
     stab.lastVideoTime = -1;
   }
 
+  function resetTimedState() {
+    timedState.key = "";
+    timedState.status = "idle";
+    timedState.cues = [];
+    timedState.lang = "";
+  }
+
   function hasActiveMiniplayer() {
     const mini = document.querySelector(SELECTORS.miniplayerActive);
     if (!mini) return false;
     return (mini.clientWidth || 0) > 0 && (mini.clientHeight || 0) > 0;
   }
 
-  // Shorts để sau; chỉ tiếp tục nếu đang mở mini-player của video thường.
   function isShortsOnly() {
     return /^\/shorts(\/|$)/i.test(location.pathname) && !hasActiveMiniplayer();
   }
@@ -114,41 +135,26 @@
   function findVideo() {
     if (isShortsOnly()) return null;
     const player = findPlayer();
-    if (player) return player.querySelector(SELECTORS.video) || null;
-    if (isWatchOrEmbedPath() && document.querySelector(SELECTORS.captionContainer)) {
-      return ME.util.findVideo();
+    if (player) {
+      const v = player.querySelector(SELECTORS.video);
+      if (v) return v;
     }
     return null;
   }
 
   function isAdShowing(player) {
     if (!player) return false;
-    return SELECTORS.adClasses.some((cls) => player.classList.contains(cls));
+    return SELECTORS.adClasses.some((c) => player.classList.contains(c));
   }
 
-  // Livestream: tạm bỏ qua (cần phụ đề đang hiện liên tục, dễ chạm giới hạn dịch).
   function isLivestream(player, video) {
     if (player) {
       if (player.classList.contains(SELECTORS.liveClass)) return true;
       if (player.querySelector(SELECTORS.liveTimeDisplay)) return true;
-      const badge = player.querySelector(SELECTORS.liveBadge);
-      if (badge && !badge.hasAttribute("disabled")) {
-        const st = window.getComputedStyle(badge);
-        if (
-          st &&
-          st.display !== "none" &&
-          st.visibility !== "hidden" &&
-          (badge.offsetWidth || 0) > 0
-        ) {
-          return true;
-        }
-      }
     }
     if (video && video.duration === Infinity) return true;
     return false;
   }
-
-  let lastDetectedLang = "";
 
   function isDesiredCaptionLang(lang) {
     const raw = String(lang || "").trim();
@@ -167,6 +173,250 @@
     return /^en(-|_|$)/i.test(raw);
   }
 
+  // --- PHẦN A: NHẬN TRỰC TIẾP GÓI TIMEDTEXT (CÓ SẴN &pot=) TỪ YOUTUBE PLAYER + DỰ PHÒNG ---
+  let lastBridgeCacheRaw = "";
+  let bridgeListenerBound = false;
+
+  function parseTimedTextXml(xmlText) {
+    if (!xmlText || !xmlText.includes("<")) return [];
+    const out = [];
+    // Hỗ trợ cả <text start="1.2" dur="3.4">...</text> (fmt=srv1) và <p t="1200" d="3400">...</p> (fmt=srv3)
+    const textTagRe = /<(?:text|p)\b([^>]*)>([\s\S]*?)<\/(?:text|p)>/gi;
+    let m;
+    while ((m = textTagRe.exec(xmlText))) {
+      const attrs = m[1] || "";
+      const body = m[2] || "";
+      const startAttr = attrs.match(/\bstart="([\d.]+)"/i);
+      const durAttr = attrs.match(/\bdur="([\d.]+)"/i);
+      const tMsAttr = attrs.match(/\bt="(\d+)"/i);
+      const dMsAttr = attrs.match(/\bd="(\d+)"/i);
+
+      let startSec = 0;
+      let durSec = 2.5;
+      if (startAttr) {
+        startSec = parseFloat(startAttr[1]) || 0;
+        durSec = durAttr ? parseFloat(durAttr[1]) || 2.5 : 2.5;
+      } else if (tMsAttr) {
+        startSec = (parseInt(tMsAttr[1], 10) || 0) / 1000;
+        durSec = dMsAttr ? (parseInt(dMsAttr[1], 10) || 2500) / 1000 : 2.5;
+      }
+
+      const plain = cleanYoutubeLine(
+        ME.util && ME.util.cleanCue ? ME.util.cleanCue(body) : body.replace(/<[^>]+>/g, " ")
+      );
+      if (!plain || YT_BANNER_NOISE_RE.test(plain)) continue;
+      out.push({ start: startSec, end: Math.max(startSec + 0.3, startSec + durSec), text: plain });
+    }
+    return finalizeSequentialCues(out);
+  }
+
+  function finalizeSequentialCues(rawCues) {
+    if (!rawCues.length) return [];
+    rawCues.sort((a, b) => a.start - b.start);
+
+    const cleaned = [];
+    for (let i = 0; i < rawCues.length; i++) {
+      const cur = { ...rawCues[i] };
+      if (
+        cleaned.length &&
+        cleaned[cleaned.length - 1].text === cur.text &&
+        cur.start - cleaned[cleaned.length - 1].end < 0.3
+      ) {
+        cleaned[cleaned.length - 1].end = Math.max(cleaned[cleaned.length - 1].end, cur.end);
+        continue;
+      }
+      cleaned.push(cur);
+    }
+    for (let i = 0; i < cleaned.length - 1; i++) {
+      if (cleaned[i].end > cleaned[i + 1].start) {
+        cleaned[i].end = Math.max(cleaned[i].start + 0.18, cleaned[i + 1].start - 0.02);
+      }
+    }
+    return cleaned;
+  }
+
+  function parseJson3Events(events) {
+    if (!Array.isArray(events) || !events.length) return [];
+    const rawCues = [];
+
+    for (const ev of events) {
+      if (!ev || !Array.isArray(ev.segs) || !ev.segs.length) continue;
+      const evStartMs = Number(ev.tStartMs) || 0;
+      const evDurMs = Number(ev.dDurationMs) || 2500;
+
+      // Tách event ASR theo đúng nhịp ngắt hơi của người nói (khoảng nghỉ giữa 2 từ >= 380ms)
+      // hoặc dấu câu / ngưỡng ~75 ký tự để phụ đề nhảy đều 1:1 theo miệng người nói, không dồn cục!
+      let chunkWords = [];
+      let chunkStartMs = evStartMs;
+      let lastWordMs = evStartMs;
+      let chunkChars = 0;
+
+      const flushChunk = (endMs) => {
+        const text = cleanYoutubeLine(chunkWords.join(""));
+        chunkWords = [];
+        chunkChars = 0;
+        if (!text || YT_BANNER_NOISE_RE.test(text)) return;
+        const startSec = Math.max(0, chunkStartMs / 1000);
+        const endSec = Math.max(startSec + 0.32, endMs / 1000);
+        rawCues.push({ start: startSec, end: endSec, text });
+      };
+
+      for (const seg of ev.segs) {
+        const utf8 = String((seg && seg.utf8) || "");
+        if (!utf8 || utf8 === "\n") continue;
+        const segMs = evStartMs + (Number(seg.tOffsetMs) || 0);
+        const wordPauseMs = chunkWords.length ? segMs - lastWordMs : 0;
+
+        // Nếu đã có >= 28 ký tự mà người nói nghỉ hơi >= 420ms -> ngắt câu mới ngay tại nhịp nghỉ!
+        if (chunkChars >= 28 && wordPauseMs >= 420) {
+          flushChunk(segMs - 20);
+          chunkStartMs = segMs;
+        }
+
+        if (!chunkWords.length) chunkStartMs = segMs;
+        chunkWords.push(utf8);
+        chunkChars += utf8.length;
+        lastWordMs = segMs;
+
+        const trimmed = utf8.trim();
+        const endsClause = /[.?!,;:。！？]$/.test(trimmed);
+        if ((chunkChars >= 48 && endsClause) || chunkChars >= 78) {
+          flushChunk(segMs + 380);
+          chunkStartMs = segMs + 30;
+        }
+      }
+
+      if (chunkWords.length) {
+        flushChunk(evStartMs + evDurMs);
+      }
+    }
+
+    return finalizeSequentialCues(rawCues);
+  }
+
+  function ingestCapturedTimedText(payload) {
+    if (!payload || typeof payload !== "object" || !payload.body) return false;
+    const curVid =
+      typeof URLSearchParams !== "undefined"
+        ? new URLSearchParams(location.search || "").get("v") || ""
+        : "";
+    if (curVid && payload.videoId && payload.videoId !== curVid) return false;
+    if (payload.lang && !isDesiredCaptionLang(payload.lang)) return false;
+
+    const body = String(payload.body).trim();
+    let parsed = [];
+    if (body.startsWith("{")) {
+      try {
+        const json = JSON.parse(body);
+        if (json && Array.isArray(json.events)) {
+          parsed = parseJson3Events(json.events);
+        }
+      } catch (e) {}
+    } else if (body.startsWith("<")) {
+      parsed = parseTimedTextXml(body);
+    }
+
+    if (!parsed.length) return false;
+    timedState.key = `captured:${payload.videoId || curVid}|${payload.lang || "en"}|${parsed.length}`;
+    timedState.cues = parsed;
+    timedState.lang = payload.lang || "en";
+    timedState.status = "ready";
+    ME.log("Đã bắt trực tiếp gói phụ đề gốc từ player YouTube:", parsed.length, "câu");
+    return true;
+  }
+
+  function bindBridgeEvents() {
+    if (bridgeListenerBound || !window.addEventListener) return;
+    bridgeListenerBound = true;
+    window.addEventListener("mini-ejoy-yt-timedtext", (e) => {
+      if (e && e.detail) ingestCapturedTimedText(e.detail);
+    });
+  }
+
+  function checkCachedBridgePayload() {
+    if (!document.documentElement || !document.documentElement.getAttribute) return false;
+    const raw = document.documentElement.getAttribute("data-mini-ejoy-yt-sub-cache");
+    if (!raw || raw === lastBridgeCacheRaw) return timedState.status === "ready";
+    lastBridgeCacheRaw = raw;
+    try {
+      return ingestCapturedTimedText(JSON.parse(raw));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function maybeEnsureTimedTrack(player) {
+    bindBridgeEvents();
+    if (checkCachedBridgePayload() && timedState.status === "ready") return;
+    if (timedState.status === "ready" && timedState.key.startsWith("captured:")) return;
+
+    if (!player || !player.getAttribute || typeof fetch !== "function") return;
+    const rawAttr = player.getAttribute("data-mini-ejoy-yt-tracks");
+    if (!rawAttr) return;
+
+    let info;
+    try {
+      info = JSON.parse(rawAttr);
+    } catch (e) {
+      return;
+    }
+    if (!info || !Array.isArray(info.tracks) || !info.tracks.length) return;
+
+    const matching = info.tracks.filter((t) => isDesiredCaptionLang(t.languageCode));
+    if (!matching.length) return;
+
+    // Ưu tiên phụ đề chuẩn do người biên tập (kind !== 'asr') trước phụ đề tự động ASR
+    const chosen = matching.find((t) => t.kind !== "asr") || matching[0];
+    const stateKey = `${info.videoId || location.search}|${chosen.languageCode}|${chosen.kind}`;
+    if (timedState.key === stateKey) return;
+
+    timedState.key = stateKey;
+    timedState.status = "loading";
+    timedState.cues = [];
+    timedState.lang = chosen.languageCode || "en";
+
+    const sep = chosen.baseUrl.includes("?") ? "&" : "?";
+    const json3Url = chosen.baseUrl.replace(/([?&])fmt=[^&]+/g, "") + sep + "fmt=json3";
+
+    fetch(json3Url, { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (timedState.key !== stateKey) return;
+        const parsed = data && Array.isArray(data.events) ? parseJson3Events(data.events) : [];
+        if (parsed.length) {
+          timedState.cues = parsed;
+          timedState.status = "ready";
+          ME.log("YouTube TimedText sẵn sàng:", parsed.length, "cue (", chosen.languageCode, ")");
+        } else {
+          timedState.status = "error";
+        }
+      })
+      .catch(() => {
+        if (timedState.key === stateKey) timedState.status = "error";
+      });
+  }
+
+  function findTimedCueAt(video) {
+    if (timedState.status !== "ready" || !timedState.cues.length || !video) return "";
+    const vt = (Number(video.currentTime) || 0) + TIMED_LOOKAHEAD_SEC;
+    // Tìm nhị phân nhanh trên mảng đã sắp tăng dần theo start
+    let lo = 0;
+    let hi = timedState.cues.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const c = timedState.cues[mid];
+      if (vt < c.start) {
+        hi = mid - 1;
+      } else if (vt > c.end) {
+        lo = mid + 1;
+      } else {
+        return c.text;
+      }
+    }
+    return "";
+  }
+
+  // --- PHẦN B: ĐỌC DOM DỰ PHÒNG (LỌC RÁC BANNER + CHỐNG DỒN CHỮ DÀI + TĂNG TỐC) ---
   function readLineSegments(root) {
     const segs = [...root.querySelectorAll(SELECTORS.segment)];
     if (!segs.length) return (root.textContent || "").trim();
@@ -180,9 +430,19 @@
     return String(text || "")
       .replace(/^(?:>>+|-+)\s*/g, "")
       .replace(/\[\s*__+\s*\]/g, "…")
+      .replace(/\[\s*(?:music|applause|laughter|âm nhạc|vỗ tay)\s*\]/gi, " ")
       .replace(/\s+([,.;:!?])/g, "$1")
       .replace(/\s+/g, " ")
       .trim();
+  }
+
+  function isBannerNoiseWindow(win, text) {
+    if (!win) return true;
+    if (YT_BANNER_NOISE_RE.test(text)) return true;
+    if (win.classList && win.classList.contains("ytp-caption-window-top") && text.length < 60) {
+      if (/settings|cài đặt|auto-generated|tự động/i.test(text)) return true;
+    }
+    return false;
   }
 
   function readDomSnapshot() {
@@ -194,48 +454,64 @@
       return { ignored: true };
     }
 
+    maybeEnsureTimedTrack(player);
+
     const scope = player || document;
     const container = scope.querySelector(SELECTORS.captionContainer);
     if (!container) {
-      return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: false };
+      return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: false, hasDesiredWindow: false };
     }
 
     const windows = [...container.querySelectorAll(SELECTORS.captionWindow)].filter(
       (w) => w.style.display !== "none"
     );
     if (!windows.length) {
-      return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: false };
+      return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: false, hasDesiredWindow: false };
     }
 
-    const enWindows = windows.filter((w) => isDesiredCaptionLang(w.getAttribute("lang")));
-    if (!enWindows.length) {
+    const desiredWindows = windows.filter((w) => isDesiredCaptionLang(w.getAttribute("lang")));
+    if (!desiredWindows.length) {
       const hasAnyText = windows.some((w) => (w.textContent || "").trim().length > 0);
-      return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: hasAnyText };
+      return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: hasAnyText, hasDesiredWindow: false };
     }
-    lastDetectedLang = String(enWindows[0].getAttribute("lang") || "").trim();
+
+    // Chỉ lấy khung phụ đề mới nhất không phải thông báo cài đặt hệ thống (tránh nối dồn nhiều khung cũ + mới!)
+    let activeWin = null;
+    for (let i = desiredWindows.length - 1; i >= 0; i--) {
+      const w = desiredWindows[i];
+      const rawTxt = cleanYoutubeLine(w.textContent || "");
+      if (!isBannerNoiseWindow(w, rawTxt)) {
+        activeWin = w;
+        break;
+      }
+    }
+    if (!activeWin) {
+      return { ignored: false, lines: [], isRollup: false, win: null, hasNonEn: false, hasDesiredWindow: true };
+    }
+
+    lastDetectedLang = String(activeWin.getAttribute("lang") || "").trim();
+    const isRollup = activeWin.classList.contains(SELECTORS.rollupClass);
 
     const lines = [];
-    let isRollup = false;
-    for (const win of enWindows) {
-      if (win.classList.contains(SELECTORS.rollupClass)) isRollup = true;
-      const lineEls = [...win.querySelectorAll(SELECTORS.visualLine)];
-      if (lineEls.length) {
-        for (const lineEl of lineEls) {
-          const t = cleanYoutubeLine(readLineSegments(lineEl));
-          if (t) lines.push(t);
-        }
-      } else {
-        const fallback = cleanYoutubeLine(readLineSegments(win));
-        if (fallback) lines.push(fallback);
+    const lineEls = [...activeWin.querySelectorAll(SELECTORS.visualLine)];
+    if (lineEls.length) {
+      // Chỉ lấy tối đa 2 dòng hiển thị mới nhất để không bao giờ tràn chữ dài
+      for (const lineEl of lineEls.slice(-2)) {
+        const t = cleanYoutubeLine(readLineSegments(lineEl));
+        if (t && !YT_BANNER_NOISE_RE.test(t)) lines.push(t);
       }
+    } else {
+      const fallback = cleanYoutubeLine(readLineSegments(activeWin));
+      if (fallback && !YT_BANNER_NOISE_RE.test(fallback)) lines.push(fallback);
     }
 
     return {
       ignored: false,
       lines,
       isRollup,
-      win: enWindows[enWindows.length - 1],
+      win: activeWin,
       hasNonEn: false,
+      hasDesiredWindow: true,
     };
   }
 
@@ -271,25 +547,25 @@
   }
 
   function buildSentence(rolledPrefix, usableLines, isRollup) {
-    let prefix = [...rolledPrefix];
+    let prefix = rolledPrefix.slice(-1); // Giữ tối đa 1 dòng vừa cuộn để câu luôn gọn, không thành 1 tràng dài
     if (isRollup && prefix.length) {
-      for (let i = prefix.length - 1; i >= 0; i--) {
-        if (/[.?!]["')\]]?$/.test(prefix[i])) {
-          prefix = prefix.slice(i + 1);
-          break;
-        }
+      if (/[.?!。！？]["')\]]?$/.test(prefix[0])) {
+        prefix = [];
       }
     }
     while (prefix.length && [...prefix, ...usableLines].join(" ").length > MAX_SENTENCE_CHARS) {
       prefix.shift();
     }
-    return [...prefix, ...usableLines].join(" ").replace(/\s+/g, " ").trim();
+    const joined = [...prefix, ...usableLines].join(" ").replace(/\s+/g, " ").trim();
+    if (joined.length <= MAX_SENTENCE_CHARS + 35) return joined;
+    // Nếu 2 dòng không dấu câu vẫn quá dài -> ưu tiên dòng mới nhất đang nói
+    return usableLines[usableLines.length - 1] || joined.slice(-MAX_SENTENCE_CHARS);
   }
 
   function stabilize(snapshot, video) {
     const now = performance.now();
-    const debounceMs = Math.max(150, Number(ME.config.youtubeDebounceMs) || 350);
-    const maxWaitMs = Math.max(800, Number(ME.config.youtubeMaxWaitMs) || 2200);
+    const debounceMs = Math.max(150, Number(ME.config.youtubeDebounceMs) || 250);
+    const maxWaitMs = Math.max(700, Number(ME.config.youtubeMaxWaitMs) || 1100);
 
     if (video) {
       const vt = Number(video.currentTime) || 0;
@@ -306,7 +582,6 @@
 
     const { lines, isRollup } = snapshot;
 
-    // Không còn phụ đề trên màn hình: giữ ngắn ~240 ms tránh nháy giữa 2 cue sát nhau rồi mới xoá.
     if (!lines.length) {
       if (stab.rawKey !== "") {
         stab.rawKey = "";
@@ -329,26 +604,20 @@
         stab.sentenceClosed = false;
         stab.utteranceStartAt = now;
       } else if (stab.sentenceClosed && prev.length) {
-        // Câu trước đã nghỉ đủ lâu -> đánh dấu các dòng cũ đang còn trên khung để không dịch lặp.
         stab.consumedPrefix = [...prev];
         stab.rolledPrefix = [];
         stab.sentenceClosed = false;
         stab.utteranceStartAt = now;
       } else if (prev.length >= 2 && startsWithLine(lines[0], prev[1])) {
-        // Phụ đề tự động vừa cuộn dòng đầu (prev[0]) lên khỏi khung -> giữ phần chưa dịch để ghép trọn câu.
         const unconsumedDropped = stripConsumedLines([prev[0]], stab.consumedPrefix);
         if (unconsumedDropped.length) {
-          stab.rolledPrefix.push(unconsumedDropped[0]);
-          while (stab.rolledPrefix.join(" ").length > MAX_SENTENCE_CHARS) {
-            stab.rolledPrefix.shift();
-          }
+          stab.rolledPrefix = [unconsumedDropped[0]];
         }
       } else if (
         prev.length &&
         !startsWithLine(lines[0], prev[0]) &&
         !startsWithLine(prev[0], lines[0])
       ) {
-        // Đổi hẳn sang cue mới (phụ đề thường hoặc nhảy đoạn) -> xoá bộ đệm cuộn.
         stab.rolledPrefix = [];
         stab.consumedPrefix = [];
         stab.utteranceStartAt = now;
@@ -367,13 +636,11 @@
       return stab.stableText;
     }
 
-    // Nếu dòng đầu của phần đang xét kết thúc bằng dấu chấm câu (.?!) và đã được dịch ở câu trước,
-    // tách sang câu mới ngay ở dòng kế tiếp để không ghép 2 câu rời nhau.
     let activeLines = usableLines;
     if (
       isRollup &&
       usableLines.length >= 2 &&
-      /[.?!]["')\]]?$/.test(usableLines[0]) &&
+      /[.?!。！？]["')\]]?$/.test(usableLines[0]) &&
       stab.stableText &&
       stab.stableText.toLowerCase().endsWith(usableLines[0].toLowerCase())
     ) {
@@ -384,7 +651,7 @@
 
     const idleMs = now - stab.lastChangeAt;
 
-    // 1) Đã ổn định >= debounceMs (300–400 ms): dịch trọn câu đang có.
+    // 1) Đã ổn định >= debounceMs: dịch ngay câu đang có.
     if (idleMs >= debounceMs) {
       const candidate = buildSentence(stab.rolledPrefix, activeLines, isRollup);
       if (candidate && candidate !== stab.stableText) {
@@ -399,18 +666,17 @@
       return stab.stableText;
     }
 
-    // 2) Người nói liên tục không nghỉ quá maxWaitMs trong chế độ cuộn:
-    //    chỉ phát các dòng ĐÃ HOÀN TẤT (bỏ dòng cuối đang gõ dở) để không dịch chữ cụt.
+    // 2) Người nói liên tục không nghỉ quá maxWaitMs (~1.1s): phát ngay dòng vừa hoàn tất!
     const waitBase = stab.lastEmitAt || stab.utteranceStartAt || now;
     if (isRollup && now - waitBase >= maxWaitMs) {
       const completedLines = [...stab.rolledPrefix, ...activeLines.slice(0, -1)];
       const completedText = buildSentence([], completedLines, true);
       const wordCount = completedText ? completedText.split(/\s+/).length : 0;
-      const forceFlush = now - waitBase >= maxWaitMs + 900;
+      const forceFlush = now - waitBase >= maxWaitMs + 500;
 
       if (
         completedText &&
-        wordCount >= 4 &&
+        wordCount >= 3 &&
         (forceFlush || !DANGLING_END_RE.test(completedText))
       ) {
         stab.stableText = completedText;
@@ -426,14 +692,15 @@
 
   ME.sites.youtube = {
     id: "youtube",
-    showEnglish: false, // YouTube đã có phụ đề Anh gốc; bật "Ẩn phụ đề gốc" thì overlay tự vẽ cả EN + VI
-    keepViWhileLoading: true, // Giữ câu dịch cũ trong lúc chờ câu mới để phụ đề tự động không chớp "…"
-    handlesOwnMerge: true, // YouTube đã tự ghép các dòng cuộn thành câu hoàn chỉnh
+    showEnglish: false,
+    keepViWhileLoading: true,
+    handlesOwnMerge: true,
     captionHint:
-      "Hãy bật phụ đề tiếng Anh (CC) trong player YouTube để Mini Ejoy hiển thị bản dịch.",
+      "Hãy bật phụ đề (CC) trong player YouTube để Mini Ejoy hiển thị bản dịch.",
     match: (host) => /(^|\.)youtube\.com$/i.test(host),
 
     findVideo,
+    parseJson3Events,
 
     bindNavigation(onNavigate) {
       navNotify = onNavigate;
@@ -442,29 +709,32 @@
 
       document.addEventListener("yt-navigate-start", () => {
         resetStabilizer();
+        resetTimedState();
       });
       document.addEventListener("yt-navigate-finish", () => {
         resetStabilizer();
+        resetTimedState();
         if (typeof navNotify === "function") navNotify("yt-navigate-finish");
       });
     },
 
-    onReset() {
+    onReset(reason) {
       resetStabilizer();
+      if (reason === "url-change" || reason === "src-change" || reason === "yt-navigate-finish") {
+        resetTimedState();
+      }
     },
 
     onSeek() {
       resetStabilizer();
     },
 
-    // Không ẩn phụ đề gốc khi đang quảng cáo, livestream, Shorts, hoặc người dùng chọn CC ngôn ngữ khác tiếng Anh.
     canHideNative() {
       const snap = readDomSnapshot();
       if (!snap || snap.ignored || snap.hasNonEn) return false;
       return true;
     },
 
-    // Không hiện toast nhắc bật CC khi đang chiếu quảng cáo, livestream, Shorts, hoặc đang bật CC ngôn ngữ khác.
     shouldSkipHint() {
       const snap = readDomSnapshot();
       return !!(snap && (snap.ignored || snap.hasNonEn));
@@ -477,11 +747,31 @@
       }
       const video = findVideo();
       const snap = readDomSnapshot();
+      if (!snap || snap.ignored || snap.hasNonEn) {
+        resetStabilizer();
+        return "";
+      }
+
+      // Nếu đã tải sẵn TimedText JSON3 và người dùng đang bật CC (hoặc bật ẩn phụ đề gốc),
+      // trả câu khớp timestamp ngay lập tức (0 ms độ trễ, đã được dịch đón đầu trong cache)!
+      if (
+        timedState.status === "ready" &&
+        timedState.cues.length &&
+        (snap.hasDesiredWindow || (ME.config && ME.config.hideNativeCaptions))
+      ) {
+        lastDetectedLang = timedState.lang || lastDetectedLang;
+        return findTimedCueAt(video);
+      }
+
       return stabilize(snap, video);
     },
 
     getCues() {
-      return [];
+      return timedState.status === "ready" ? timedState.cues : [];
+    },
+
+    getTranscriptKey() {
+      return timedState.status === "ready" ? timedState.key : "";
     },
 
     anchor() {
@@ -504,9 +794,17 @@
       const snap = readDomSnapshot();
       const win = snap && !snap.ignored ? snap.win : null;
 
+      // Chỉ neo phía trên .caption-window khi .caption-window nằm ở NỬA DƯỚI của video
+      // (nếu YouTube hoặc người dùng đẩy CC gốc lên nửa trên video thì giữ Mini Ejoy ở vùng dưới video, không bay vọt lên nóc!)
       if (!nativeHidden && win) {
         const wr = win.getBoundingClientRect();
-        if (wr.width > 0 && wr.height > 0 && wr.top - fr.top >= 60) {
+        const minValidOffset = Math.max(60, fr.height * 0.42);
+        if (
+          wr.width > 0 &&
+          wr.height > 0 &&
+          wr.top - fr.top >= minValidOffset &&
+          wr.bottom <= fr.bottom + 12
+        ) {
           return { x, y: wr.top - (compact ? 4 : 8), maxWidth, compact };
         }
       }
@@ -524,7 +822,7 @@
     },
 
     getDetectedLang() {
-      return lastDetectedLang;
+      return lastDetectedLang || timedState.lang || "";
     },
   };
 })();

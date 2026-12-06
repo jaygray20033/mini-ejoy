@@ -65,6 +65,22 @@
 
     if (!cleanList.length) return [];
 
+    // Phát hiện phụ đề tự động ASR thiếu dấu chấm câu (tỷ lệ cue có .?!。！？ < 18%):
+    // Không gộp 4 câu dài thành khối 10–12 giây gây hiện trước lời nói ("lúc nhanh lúc trễ"),
+    // chỉ ghép các mẩu cực ngắn (< 32 ký tự, sát nhau <= 0.25s) để giữ nhịp 1:1 với miệng người nói!
+    let punctuatedCount = 0;
+    for (const c of cleanList) {
+      if (endsSentence(c.text)) punctuatedCount++;
+    }
+    const isUnpunctuatedAsr =
+      !opts.maxCues &&
+      !opts.maxChars &&
+      cleanList.length >= 4 &&
+      punctuatedCount / cleanList.length < 0.18;
+
+    const effectiveMaxGap = isUnpunctuatedAsr ? 0.25 : maxGap;
+    const effectiveMaxCues = isUnpunctuatedAsr ? 2 : maxCues;
+
     const groups = [];
     let cur = null;
 
@@ -81,12 +97,14 @@
       }
 
       const gap = cue.start - cur.end;
-      const prevEnded = endsSentence(cur.text);
+      const prevEnded = endsSentence(cur.text) || (isUnpunctuatedAsr && cur.text.length >= 32);
       const nextText = joinCuePair(cur.text, cue.text);
-      const limitChars = charBudgetFor(nextText, opts.maxChars);
-      const tooLong = nextText.length > limitChars || cur.cues.length >= maxCues;
+      const limitChars = isUnpunctuatedAsr
+        ? Math.min(78, charBudgetFor(nextText, opts.maxChars))
+        : charBudgetFor(nextText, opts.maxChars);
+      const tooLong = nextText.length > limitChars || cur.cues.length >= effectiveMaxCues;
 
-      if (prevEnded || gap > maxGap || gap < -1.0 || tooLong) {
+      if (prevEnded || gap > effectiveMaxGap || gap < -1.0 || tooLong) {
         groups.push(cur);
         cur = {
           index: groups.length,
