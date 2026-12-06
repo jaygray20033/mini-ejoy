@@ -6,7 +6,11 @@ import {
   translateBatch,
   getGeminiKeyStatus,
   setGeminiSecret,
+  addGeminiKeys,
+  removeGeminiKeyAt,
+  promoteGeminiKeyAt,
   testGeminiConnection,
+  listGeminiModels,
 } from "../lib/translate.js";
 import {
   getGlossary,
@@ -240,8 +244,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, ...(await getGeminiKeyStatus()) };
       case "gemini-save-key":
         return { ok: true, ...(await setGeminiSecret(msg.apiKey)) };
+      case "gemini-add-keys":
+        return { ok: true, ...(await addGeminiKeys(msg.apiKey)) };
+      case "gemini-remove-key":
+        return { ok: true, ...(await removeGeminiKeyAt(msg.index)) };
+      case "gemini-promote-key":
+        return { ok: true, ...(await promoteGeminiKeyAt(msg.index)) };
       case "gemini-test-key":
         return await testGeminiConnection({ apiKey: msg.apiKey, model: msg.model });
+      case "gemini-list-models":
+        return await listGeminiModels(msg.apiKey);
 
       case "glossary-get":
         return { ok: true, entries: await getGlossary() };

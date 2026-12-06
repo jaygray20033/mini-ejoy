@@ -247,11 +247,27 @@
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage(msg, (res) => {
-          if (chrome.runtime.lastError) return resolve(null);
+          if (chrome.runtime.lastError) {
+            const rawErr = String(chrome.runtime.lastError.message || "");
+            const disconnected =
+              /context invalidated|receiving end does not exist|message port closed/i.test(rawErr);
+            return resolve({
+              ok: false,
+              disconnected: true,
+              error: disconnected
+                ? "Trang Cài đặt vừa mất kết nối do extension mới được tải lại — hãy bấm F5 làm mới trang Cài đặt này rồi thử lại!"
+                : rawErr || "Không liên lạc được với nền extension (hãy bấm F5 tải lại trang).",
+            });
+          }
           resolve(res);
         });
       } catch (e) {
-        resolve(null);
+        resolve({
+          ok: false,
+          disconnected: true,
+          error:
+            "Trang Cài đặt vừa mất kết nối do extension mới được tải lại — hãy bấm F5 làm mới trang Cài đặt này rồi thử lại!",
+        });
       }
     });
   }
@@ -289,33 +305,158 @@
   }
 
   // --- Gemini API key (chỉ lưu local qua service worker, không bao giờ log key) ---
-  async function refreshGeminiKeyStatus() {
+  const FALLBACK_DATALIST_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+  ];
+
+  function populateModelList(models) {
+    const listEl = $("geminiModelsList");
+    if (!listEl) return;
+    const merged = [...new Set([...(Array.isArray(models) ? models : []), ...FALLBACK_DATALIST_MODELS])];
+    listEl.replaceChildren();
+    for (const m of merged) {
+      const opt = document.createElement("option");
+      opt.value = m;
+      listEl.appendChild(opt);
+    }
+  }
+
+  function renderGeminiKeyPool(keysInfo) {
+    const wrap = $("geminiKeyPool");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    const list = Array.isArray(keysInfo) ? keysInfo : [];
+    if (!list.length) {
+      wrap.classList.remove("has-items");
+      return;
+    }
+    wrap.classList.add("has-items");
+
+    for (const item of list) {
+      const row = document.createElement("div");
+      row.className = "key-item";
+
+      const left = document.createElement("div");
+      left.className = "key-left";
+
+      const rank = document.createElement("span");
+      rank.className = "key-rank";
+      rank.textContent = item.index === 0 ? "★ Chính #1" : `Dự phòng #${item.index + 1}`;
+      left.appendChild(rank);
+
+      const code = document.createElement("code");
+      code.textContent = item.maskedHint;
+      left.appendChild(code);
+
+      const state = document.createElement("span");
+      if (item.status === "error") {
+        state.className = "key-state error";
+        state.textContent = "Lỗi key (đang bỏ qua)";
+      } else if (item.status === "cooldown") {
+        state.className = "key-state cooldown";
+        const mins = Math.max(1, Math.ceil((item.coolingSec || 60) / 60));
+        state.textContent = `Tạm nghỉ ~${mins}p (${item.reason === "QUOTA" ? "hết quota 429" : "tạm lỗi"})`;
+      } else {
+        state.className = "key-state ready";
+        state.textContent = "Sẵn sàng";
+      }
+      left.appendChild(state);
+
+      const actions = document.createElement("div");
+      actions.className = "key-actions";
+
+      if (item.index > 0) {
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "key-mini-btn";
+        upBtn.title = "Đưa key này lên làm key chính #1";
+        upBtn.textContent = "↑ Ưu tiên #1";
+        upBtn.addEventListener("click", async () => {
+          const res = await send({ type: "gemini-promote-key", index: item.index });
+          if (res && res.ok) {
+            await refreshGeminiKeyStatus(false);
+            setStatus(`Đã đưa ${item.maskedHint} lên làm key chính #1`, "ok");
+          }
+        });
+        actions.appendChild(upBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "key-mini-btn danger";
+      delBtn.title = "Xoá riêng key này khỏi kho";
+      delBtn.textContent = "✕";
+      delBtn.addEventListener("click", async () => {
+        const res = await send({ type: "gemini-remove-key", index: item.index });
+        if (res && res.ok) {
+          await refreshGeminiKeyStatus(false);
+          setStatus(`Đã xoá key ${item.maskedHint}`, "ok");
+        }
+      });
+      actions.appendChild(delBtn);
+
+      row.append(left, actions);
+      wrap.appendChild(row);
+    }
+  }
+
+  async function refreshGeminiKeyStatus(fetchModelsIfHasKey = false) {
     const res = await send({ type: "gemini-key-status" });
     const hint = $("geminiKeyHint");
     const input = $("geminiApiKey");
     if (res && res.ok && res.hasKey) {
-      hint.textContent = `Đã lưu key (${res.maskedHint}) trong storage.local · Không đồng bộ đám mây.`;
-      input.placeholder = `Đã lưu (${res.maskedHint}) — nhập mới để thay`;
-    } else {
+      const count = res.count || (Array.isArray(res.keys) ? res.keys.length : 1);
+      renderGeminiKeyPool(res.keys || []);
       hint.textContent =
-        "Chưa lưu key · Key chỉ lưu cục bộ trong trình duyệt (storage.local), không đồng bộ.";
-      input.placeholder = "Nhập AIza...";
+        count > 1
+          ? `Đang lưu ${count} key tự xoay vòng dự phòng trong storage.local · Hết quota Key #1 tự nhảy sang Key #2…`
+          : `Đang lưu 1 key (${res.maskedHint}) · Bạn có thể dán thêm key khác bấm "+ Thêm key" để dự phòng hết quota.`;
+      input.placeholder =
+        "Dán thêm 1 hoặc nhiều key dự phòng\n(mỗi dòng 1 key AQ.... hoặc AIza...)";
+      if (fetchModelsIfHasKey) {
+        const mRes = await send({ type: "gemini-list-models" });
+        if (mRes && mRes.ok && Array.isArray(mRes.models) && mRes.models.length) {
+          populateModelList(mRes.models);
+          const curModel = ($("geminiModel").value || "").trim();
+          if ((!curModel || curModel === S.DEFAULTS.geminiModel) && !mRes.models.includes(curModel)) {
+            $("geminiModel").value = mRes.models[0];
+            queueSave();
+          }
+        }
+      }
+    } else {
+      renderGeminiKeyPool([]);
+      hint.textContent =
+        "Chưa lưu key · Hỗ trợ gắn nhiều key AQ.* hoặc AIza* (mỗi dòng 1 key) để tự xoay vòng khi hết hạn mức.";
+      input.placeholder =
+        "Dán 1 hoặc nhiều key AI Studio\n(mỗi dòng 1 key AQ.... hoặc AIza...)";
     }
   }
 
   async function saveGeminiKey() {
     const val = $("geminiApiKey").value.trim();
     if (!val) {
-      setStatus("Hãy dán API key vào ô trước khi bấm Lưu", "err");
+      setStatus("Hãy dán ít nhất 1 API key vào ô trước khi bấm + Thêm key", "err");
       return;
     }
-    const res = await send({ type: "gemini-save-key", apiKey: val });
-    $("geminiApiKey").value = "";
+    const res = await send({ type: "gemini-add-keys", apiKey: val });
     if (res && res.ok) {
-      await refreshGeminiKeyStatus();
-      setStatus("Đã lưu Gemini API key cục bộ", "ok");
+      $("geminiApiKey").value = "";
+      await refreshGeminiKeyStatus(true);
+      const added = Number(res.addedCount) || 0;
+      const total = Number(res.count) || 1;
+      setStatus(
+        added > 0
+          ? `Đã thêm ${added} key mới (tổng kho: ${total} key)`
+          : `Key này đã có sẵn trong kho (tổng kho: ${total} key)`,
+        "ok"
+      );
     } else {
-      setStatus("Không lưu được Gemini key", "err");
+      setStatus((res && res.error) || "Không lưu được Gemini key", "err");
     }
   }
 
@@ -325,8 +466,59 @@
     $("geminiTestResult").className = "test-out";
     $("geminiTestResult").textContent = "";
     if (res && res.ok) {
-      await refreshGeminiKeyStatus();
-      setStatus("Đã xoá Gemini API key", "ok");
+      await refreshGeminiKeyStatus(false);
+      setStatus("Đã xoá toàn bộ kho Gemini API key", "ok");
+    } else if (res && res.error) {
+      setStatus(res.error, "err");
+    }
+  }
+
+  async function loadGeminiModels() {
+    const btn = $("loadGeminiModels");
+    const box = $("geminiTestResult");
+    const typedKey = $("geminiApiKey").value.trim();
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Đang nạp…";
+    }
+    box.className = "test-out";
+    box.textContent = "";
+
+    if (typedKey) {
+      const saveRes = await send({ type: "gemini-add-keys", apiKey: typedKey });
+      if (!saveRes || !saveRes.ok) {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "🔄 Nạp model";
+        }
+        box.className = "test-out err";
+        box.textContent = `✕ ${(saveRes && saveRes.error) || "Không lưu được key để nạp model."}`;
+        return;
+      }
+      $("geminiApiKey").value = "";
+      await refreshGeminiKeyStatus(false);
+    }
+
+    const res = await send({ type: "gemini-list-models" });
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔄 Nạp model";
+    }
+
+    if (res && res.ok && Array.isArray(res.models) && res.models.length) {
+      populateModelList(res.models);
+      const curModel = ($("geminiModel").value || "").trim();
+      let switchedNote = "";
+      if (!curModel || !res.models.includes(curModel)) {
+        $("geminiModel").value = res.models[0];
+        queueSave();
+        switchedNote = ` → Đã chọn "${res.models[0]}"`;
+      }
+      box.className = "test-out ok";
+      box.textContent = `✓ Tài khoản có ${res.models.length} model Gemini khả dụng (ưu tiên tốc độ: ${res.models.slice(0, 3).join(", ")})${switchedNote}.`;
+    } else {
+      box.className = "test-out err";
+      box.textContent = `✕ ${(res && res.error) || "Không lấy được danh sách model từ Google AI Studio."}`;
     }
   }
 
@@ -341,11 +533,17 @@
     box.className = "test-out";
     box.textContent = "";
 
-    // Nếu người dùng đang gõ key trong ô mà chưa bấm Lưu, lưu luôn rồi thử.
+    // Nếu người dùng đang dán thêm key trong ô mà chưa bấm + Thêm key, thêm vào kho luôn rồi thử tất cả.
     if (typedKey) {
-      await send({ type: "gemini-save-key", apiKey: typedKey });
+      const saveRes = await send({ type: "gemini-add-keys", apiKey: typedKey });
+      if (!saveRes || !saveRes.ok) {
+        btn.disabled = false;
+        btn.textContent = "🧪 Thử kho key";
+        box.className = "test-out err";
+        box.textContent = `✕ ${(saveRes && saveRes.error) || "Không lưu được Gemini key."}`;
+        return;
+      }
       $("geminiApiKey").value = "";
-      await refreshGeminiKeyStatus();
     }
 
     const res = await send({
@@ -353,14 +551,43 @@
       model,
     });
     btn.disabled = false;
-    btn.textContent = "🧪 Thử key";
+    btn.textContent = "🧪 Thử kho key";
+    await refreshGeminiKeyStatus(false);
+
+    const perKeyLines =
+      res && Array.isArray(res.keyResults) && res.keyResults.length > 1
+        ? "\n" +
+          res.keyResults
+            .map((r) =>
+              r.ok
+                ? `  • Key #${r.index} (${r.maskedHint}): ✓ OK (${r.latencyMs} ms)`
+                : `  • Key #${r.index} (${r.maskedHint}): ✕ ${r.error}`
+            )
+            .join("\n")
+        : "";
 
     if (res && res.ok) {
+      if (Array.isArray(res.availableModels) && res.availableModels.length) {
+        populateModelList(res.availableModels);
+      }
+      let modelInfo = res.model;
+      if (res.model && res.model !== model) {
+        $("geminiModel").value = res.model;
+        queueSave();
+        modelInfo = `${res.model} · đã tự chuyển từ ${res.autoSwitchedFrom || model}`;
+      }
+      const poolSummary =
+        res.totalKeys > 1
+          ? `${res.workingKeys}/${res.totalKeys} key hoạt động tốt · `
+          : "";
       box.className = "test-out ok";
-      box.textContent = `✓ Kết nối thành công (${res.model} · ${res.latencyMs} ms) — Dịch thử: "${res.sample}"`;
+      box.textContent = `✓ Kết nối thành công (${poolSummary}${modelInfo} · ${res.latencyMs} ms) — Dịch thử: "${res.sample}"${perKeyLines}`;
     } else {
+      if (res && Array.isArray(res.availableModels) && res.availableModels.length) {
+        populateModelList(res.availableModels);
+      }
       box.className = "test-out err";
-      box.textContent = `✕ ${(res && res.error) || "Không kết nối được tới Gemini."}`;
+      box.textContent = `✕ ${(res && res.error) || "Không kết nối được tới Gemini."}${perKeyLines}`;
     }
   }
 
@@ -758,6 +985,9 @@
 
     $("saveGeminiKey").addEventListener("click", saveGeminiKey);
     $("clearGeminiKey").addEventListener("click", clearGeminiKey);
+    if ($("loadGeminiModels")) {
+      $("loadGeminiModels").addEventListener("click", loadGeminiModels);
+    }
     $("testGemini").addEventListener("click", testGemini);
 
     $("gMode").addEventListener("change", () => {
@@ -853,7 +1083,7 @@
       applyForm(next);
     });
 
-    refreshGeminiKeyStatus();
+    refreshGeminiKeyStatus(true);
     loadGlossary();
     loadSiteRules();
     loadCustomSites();
