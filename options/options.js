@@ -24,6 +24,11 @@
     "showControlBar",
     "shadowingMode",
     "loopCount",
+    "dubbingEnabled",
+    "dubVoiceProvider",
+    "dubVoiceName",
+    "dubDuckVolume",
+    "dubRate",
     "mergeSubtitles",
     "protectProperNouns",
     "position",
@@ -84,6 +89,11 @@
       showControlBar: $("showControlBar").checked,
       shadowingMode: $("shadowingMode").checked,
       loopCount: Number($("loopCount").value),
+      dubbingEnabled: $("dubbingEnabled") ? $("dubbingEnabled").checked : false,
+      dubVoiceProvider: $("dubVoiceProvider") ? $("dubVoiceProvider").value : "auto",
+      dubVoiceName: $("dubVoiceName") ? $("dubVoiceName").value : "Kore",
+      dubDuckVolume: $("dubDuckVolume") ? Number($("dubDuckVolume").value) : 0.15,
+      dubRate: $("dubRate") ? Number($("dubRate").value) : 1.0,
       mergeSubtitles: $("mergeSubtitles").checked,
       protectProperNouns: $("protectProperNouns").checked,
       position: $("position").value,
@@ -123,6 +133,11 @@
     $("showControlBar").checked = !!s.showControlBar;
     $("shadowingMode").checked = !!s.shadowingMode;
     $("loopCount").value = s.loopCount;
+    if ($("dubbingEnabled")) $("dubbingEnabled").checked = !!s.dubbingEnabled;
+    if ($("dubVoiceProvider")) $("dubVoiceProvider").value = s.dubVoiceProvider || "auto";
+    if ($("dubVoiceName")) $("dubVoiceName").value = s.dubVoiceName || "Kore";
+    if ($("dubDuckVolume")) $("dubDuckVolume").value = s.dubDuckVolume != null ? s.dubDuckVolume : 0.15;
+    if ($("dubRate")) $("dubRate").value = s.dubRate != null ? s.dubRate : 1.0;
     $("mergeSubtitles").checked = !!s.mergeSubtitles;
     $("protectProperNouns").checked = !!s.protectProperNouns;
     $("position").value = s.position;
@@ -163,6 +178,12 @@
     $("enFontSizeOut").textContent = s.enFontSize + " px";
     $("bgOpacityOut").textContent = Math.round(s.bgOpacity * 100) + " %";
     $("maxWidthOut").textContent = s.maxWidth + " px";
+    if ($("dubDuckVolumeOut")) {
+      $("dubDuckVolumeOut").textContent = Math.round((s.dubDuckVolume ?? 0.15) * 100) + " %";
+    }
+    if ($("dubRateOut")) {
+      $("dubRateOut").textContent = Number(s.dubRate || 1).toFixed(2) + "x";
+    }
 
     const box = $("previewBox");
     box.dataset.position = s.position;
@@ -606,6 +627,126 @@
       box.className = "test-out err";
       box.textContent = `✕ ${(res && res.error) || "Không kết nối được tới Gemini."}${perKeyLines}`;
     }
+  }
+
+  let previewDubAudio = null;
+  async function previewDubVoice() {
+    const btn = $("previewDubVoice");
+    const box = $("dubPreviewResult");
+    if (!btn || !box) return;
+    if (previewDubAudio) {
+      try {
+        previewDubAudio.pause();
+      } catch (e) {}
+      previewDubAudio = null;
+    }
+    try {
+      window.speechSynthesis.cancel();
+    } catch (e) {}
+
+    const provider = $("dubVoiceProvider").value || "auto";
+    const voice = $("dubVoiceName").value || "Kore";
+    const rate = Number($("dubRate").value) || 1.0;
+    const sampleText =
+      "Xin chào! Bây giờ chúng ta sẽ cấu hình Docker container và viết hàm async await trong dự án thực tế.";
+
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang tạo giọng…";
+    box.className = "test-out";
+    box.textContent = "";
+
+    if (provider === "browser") {
+      const voices = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
+      const preferMale = /^(Charon|Puck|Fenrir)$/i.test(voice);
+      const viVoices = voices.filter((v) => /^vi/i.test(v.lang || "") || /vietnam/i.test(v.name || ""));
+      viVoices.sort((a, b) => {
+        const sc = (v) =>
+          (/Natural|Neural/i.test(v.name) ? 100 : /Google/i.test(v.name) ? 80 : 40) +
+          (preferMale && /NamMinh|\bMale\b/i.test(v.name) ? 8 : !preferMale && /HoaiMy|\bFemale\b/i.test(v.name) ? 8 : 0);
+        return sc(b) - sc(a);
+      });
+      btn.disabled = false;
+      btn.textContent = "🔊 Nghe thử giọng";
+      if (viVoices.length) {
+        const picked = viVoices[0];
+        const u = new SpeechSynthesisUtterance(sampleText);
+        u.voice = picked;
+        u.lang = picked.lang || "vi-VN";
+        u.rate = rate;
+        window.speechSynthesis.speak(u);
+        box.className = "test-out ok";
+        box.textContent = `✓ Đang phát bằng giọng trình duyệt: "${picked.name}" (0 tốn quota API).`;
+        return;
+      }
+    }
+
+    const res = await send({
+      type: "dub-synthesize",
+      text: sampleText,
+      provider: provider === "browser" ? "cloud" : provider,
+      voice,
+      lang: "vi",
+    });
+
+    if (res && res.ok && res.audioDataUrl) {
+      btn.disabled = false;
+      btn.textContent = "🔊 Nghe thử giọng";
+      const audio = new Audio(res.audioDataUrl);
+      if ("preservesPitch" in audio) audio.preservesPitch = true;
+      audio.playbackRate = rate;
+      previewDubAudio = audio;
+      audio.play().catch(() => {});
+      box.className = "test-out ok";
+      box.textContent =
+        res.provider === "gemini-tts"
+          ? `✓ Đang phát giọng Studio 24kHz "${res.voice}" (${res.model}) — phát âm mượt cả thuật ngữ code!`
+          : `✓ Đang phát giọng Cloud TTS tiếng Việt.`;
+      return;
+    }
+
+    // Chế độ "auto" rơi về giọng Neural của trình duyệt (nếu chưa gắn key Gemini)
+    if (res && res.useBrowserNeuralOrCloud) {
+      const voices = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
+      const naturalVi = voices.find(
+        (v) => /^vi/i.test(v.lang || "") && /Natural|Neural|Google/i.test(v.name || "")
+      );
+      if (naturalVi) {
+        btn.disabled = false;
+        btn.textContent = "🔊 Nghe thử giọng";
+        const u = new SpeechSynthesisUtterance(sampleText);
+        u.voice = naturalVi;
+        u.lang = naturalVi.lang || "vi-VN";
+        u.rate = rate;
+        window.speechSynthesis.speak(u);
+        box.className = "test-out ok";
+        box.textContent = `✓ Đang phát giọng Neural tự nhiên sẵn có: "${naturalVi.name}" (bạn có thể gắn thêm Gemini key để mở khoá giọng Studio Kore/Charon 24kHz).`;
+        return;
+      }
+      const cloudFallback = await send({
+        type: "dub-synthesize",
+        text: sampleText,
+        provider: "cloud",
+        lang: "vi",
+      });
+      btn.disabled = false;
+      btn.textContent = "🔊 Nghe thử giọng";
+      if (cloudFallback && cloudFallback.ok && cloudFallback.audioDataUrl) {
+        const audio = new Audio(cloudFallback.audioDataUrl);
+        if ("preservesPitch" in audio) audio.preservesPitch = true;
+        audio.playbackRate = rate;
+        previewDubAudio = audio;
+        audio.play().catch(() => {});
+        box.className = "test-out ok";
+        box.textContent =
+          "✓ Đang phát bằng Cloud TTS dự phòng (gợi ý: mở bằng Microsoft Edge để có sẵn giọng HoaiMy/NamMinh Natural miễn phí, hoặc gắn Gemini key để dùng giọng Studio Kore/Charon!).";
+        return;
+      }
+    }
+
+    btn.disabled = false;
+    btn.textContent = "🔊 Nghe thử giọng";
+    box.className = "test-out err";
+    box.textContent = `✕ ${(res && res.error) || "Không phát thử được giọng đọc."}`;
   }
 
   // --- Kho OpenRouter API key (hỗ trợ model :free & xoay vòng nhiều key) ---
@@ -1257,6 +1398,9 @@
     }
     $("testGemini").addEventListener("click", testGemini);
 
+    if ($("previewDubVoice")) {
+      $("previewDubVoice").addEventListener("click", previewDubVoice);
+    }
     if ($("saveOpenRouterKey")) {
       $("saveOpenRouterKey").addEventListener("click", saveOpenRouterKey);
       $("clearOpenRouterKey").addEventListener("click", clearOpenRouterKey);

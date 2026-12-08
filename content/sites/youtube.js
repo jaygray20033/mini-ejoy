@@ -65,6 +65,7 @@
   let navBound = false;
   let navNotify = null;
   let lastDetectedLang = "";
+  let timedActiveForVideo = false;
 
   function resetStabilizer() {
     stab.rawKey = "";
@@ -85,6 +86,7 @@
     timedState.status = "idle";
     timedState.cues = [];
     timedState.lang = "";
+    timedActiveForVideo = false;
   }
 
   function hasActiveMiniplayer() {
@@ -215,16 +217,30 @@
     rawCues.sort((a, b) => a.start - b.start);
 
     const cleaned = [];
+    let lastRawText = "";
     for (let i = 0; i < rawCues.length; i++) {
       const cur = { ...rawCues[i] };
-      if (
-        cleaned.length &&
-        cleaned[cleaned.length - 1].text === cur.text &&
-        cur.start - cleaned[cleaned.length - 1].end < 0.3
-      ) {
-        cleaned[cleaned.length - 1].end = Math.max(cleaned[cleaned.length - 1].end, cur.end);
-        continue;
+      const origText = cur.text;
+      if (cleaned.length) {
+        const prev = cleaned[cleaned.length - 1];
+        if (cur.start - prev.end < 1.8) {
+          const stripped =
+            ME.merger && ME.merger.stripPrefixOverlap
+              ? ME.merger.stripPrefixOverlap(lastRawText || prev.text, cur.text)
+              : cur.text.toLowerCase() === prev.text.toLowerCase()
+                ? ""
+                : cur.text.toLowerCase().startsWith(prev.text.toLowerCase() + " ")
+                  ? cur.text.slice(prev.text.length).trim()
+                  : cur.text;
+          if (!stripped) {
+            prev.end = Math.max(prev.end, cur.end);
+            lastRawText = origText;
+            continue;
+          }
+          cur.text = stripped;
+        }
       }
+      lastRawText = origText;
       cleaned.push(cur);
     }
     for (let i = 0; i < cleaned.length - 1; i++) {
@@ -398,7 +414,8 @@
 
   function findTimedCueAt(video) {
     if (timedState.status !== "ready" || !timedState.cues.length || !video) return "";
-    const vt = (Number(video.currentTime) || 0) + TIMED_LOOKAHEAD_SEC;
+    const lookahead = ME.config && ME.config.dubbingEnabled ? 0.35 : TIMED_LOOKAHEAD_SEC;
+    const vt = (Number(video.currentTime) || 0) + lookahead;
     // Tìm nhị phân nhanh trên mảng đã sắp tăng dần theo start
     let lo = 0;
     let hi = timedState.cues.length - 1;
@@ -534,7 +551,7 @@
         continue;
       }
       const prefixMatch = consumed.find(
-        (c) => c.length >= 4 && headLower.startsWith(c.toLowerCase() + " ")
+        (c) => c.length >= 2 && headLower.startsWith(c.toLowerCase() + " ")
       );
       if (prefixMatch) {
         const rest = head.slice(prefixMatch.length).trim();
@@ -651,15 +668,19 @@
 
     const idleMs = now - stab.lastChangeAt;
 
-    // 1) Đã ổn định >= debounceMs: dịch ngay câu đang có.
+    // 1) Đã ổn định >= debounceMs: dịch ngay câu đang có và ĐÓNG NGAY các dòng vừa phát
+    //    để khi dòng tiếp theo cuộn lên sau 250–800ms tuyệt đối KHÔNG ghép lặp lại dòng cũ!
     if (idleMs >= debounceMs) {
       const candidate = buildSentence(stab.rolledPrefix, activeLines, isRollup);
       if (candidate && candidate !== stab.stableText) {
         stab.stableText = candidate;
         stab.lastEmitAt = now;
         stab.utteranceStartAt = now;
-      }
-      if (isRollup && idleMs >= UTTERANCE_BREAK_MS) {
+        if (isRollup) {
+          stab.sentenceClosed = true;
+          stab.rolledPrefix = [];
+        }
+      } else if (isRollup && idleMs >= UTTERANCE_BREAK_MS) {
         stab.sentenceClosed = true;
         stab.rolledPrefix = [];
       }
@@ -752,13 +773,27 @@
         return "";
       }
 
-      // Nếu đã tải sẵn TimedText JSON3 và người dùng đang bật CC (hoặc bật ẩn phụ đề gốc),
-      // trả câu khớp timestamp ngay lập tức (0 ms độ trễ, đã được dịch đón đầu trong cache)!
+      const player = findPlayer();
+      const ccBtn = player && player.querySelector(".ytp-subtitles-button");
+      const ccBtnOn = !!(ccBtn && ccBtn.getAttribute("aria-pressed") === "true");
+      const ccBtnExplicitOff = !!(ccBtn && ccBtn.getAttribute("aria-pressed") === "false");
+      if (ccBtnExplicitOff && !ME.config.dubbingEnabled && !ME.config.hideNativeCaptions) {
+        timedActiveForVideo = false;
+      } else if (snap.hasDesiredWindow || ccBtnOn) {
+        timedActiveForVideo = true;
+      }
+
+      // Nếu đã tải sẵn TimedText JSON3 và người dùng đang bật CC (hoặc bật ẩn phụ đề gốc / Dubbing),
+      // khoá cố định dùng TimedText xuyên suốt cả video để không bao giờ rơi lùi về DOM ở các nhịp nghỉ 200ms!
       if (
         timedState.status === "ready" &&
         timedState.cues.length &&
-        (snap.hasDesiredWindow || (ME.config && ME.config.hideNativeCaptions))
+        (timedActiveForVideo ||
+          snap.hasDesiredWindow ||
+          ccBtnOn ||
+          (ME.config && (ME.config.hideNativeCaptions || ME.config.dubbingEnabled)))
       ) {
+        if (stab.stableText || stab.rawKey) resetStabilizer();
         lastDetectedLang = timedState.lang || lastDetectedLang;
         return findTimedCueAt(video);
       }

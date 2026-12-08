@@ -60,6 +60,7 @@
         "content/ai-modal.js",
         "content/word-popup.js",
         "content/player-controls.js",
+        "content/dubbing.js",
         "content/reading-translator.js",
         "content/main.js"
       ],

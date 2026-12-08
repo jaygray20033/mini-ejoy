@@ -24,11 +24,66 @@
     return /[.?!…｡。！？]["')\]»”’」』）》】]*$/.test(t);
   }
 
+  // Cắt bỏ phần đầu của nextText nếu nó lặp lại toàn bộ hoặc phần đuôi của prevText vừa hiển thị (chống lặp Rollup VTT/DOM).
+  function stripPrefixOverlap(prevText, nextText) {
+    const prev = String(prevText || "").trim();
+    const next = String(nextText || "").trim();
+    if (!prev) return next;
+    if (!next) return "";
+
+    const prevLow = prev.toLowerCase();
+    const nextLow = next.toLowerCase();
+
+    if (nextLow === prevLow) return "";
+    if (nextLow.startsWith(prevLow + " ")) {
+      return next.slice(prev.length).replace(/^[,;:\s—-]+/, "").trim();
+    }
+    if (prevLow.length >= 10 && prevLow.endsWith(" " + nextLow)) {
+      return "";
+    }
+
+    if (!CJK_RE.test(prev) && !CJK_RE.test(next)) {
+      const pWords = prev.split(/\s+/);
+      const nWords = next.split(/\s+/);
+      const maxOverlap = Math.min(pWords.length, nWords.length, 12);
+      for (let k = maxOverlap; k >= 2; k--) {
+        const suffix = pWords.slice(-k).join(" ").toLowerCase();
+        const prefix = nWords.slice(0, k).join(" ").toLowerCase();
+        if (suffix === prefix) {
+          return nWords.slice(k).join(" ").replace(/^[,;:\s—-]+/, "").trim();
+        }
+      }
+    }
+    return next;
+  }
+
   function joinCuePair(a, b) {
     const left = String(a || "").trim();
     const right = String(b || "").trim();
     if (!left) return right;
     if (!right) return left;
+
+    const leftLow = left.toLowerCase();
+    const rightLow = right.toLowerCase();
+    // Khử trùng lặp nếu VTT/track kiểu rollup lặp lại nguyên câu trước ở đầu câu sau
+    if (rightLow === leftLow) return left;
+    if (rightLow.startsWith(leftLow + " ")) return right;
+    if (leftLow.endsWith(" " + rightLow)) return left;
+
+    // Khử trùng lặp gối đầu đuôi-đầu (từ 2 từ trở lên, vd: "welcome to our docker" + "our docker course")
+    if (!CJK_RE.test(left) && !CJK_RE.test(right)) {
+      const lWords = left.split(/\s+/);
+      const rWords = right.split(/\s+/);
+      const maxOverlap = Math.min(lWords.length, rWords.length, 10);
+      for (let k = maxOverlap; k >= 2; k--) {
+        const suffix = lWords.slice(-k).join(" ").toLowerCase();
+        const prefix = rWords.slice(0, k).join(" ").toLowerCase();
+        if (suffix === prefix) {
+          return [...lWords, ...rWords.slice(k)].join(" ").replace(/\s+/g, " ").trim();
+        }
+      }
+    }
+
     if (CJK_RE.test(left.slice(-1)) && CJK_RE.test(right[0])) {
       return (left + right).replace(/\s+/g, " ").trim();
     }
@@ -54,14 +109,43 @@
     const maxChars = Number(opts.maxChars) || DEFAULT_MAX_CHARS;
     const maxCues = Number(opts.maxCues) || DEFAULT_MAX_CUES;
 
-    const cleanList = cues
-      .map((c, rawIdx) => ({
-        rawIdx,
-        start: Number(c.start) || 0,
-        end: Number(c.end) || 0,
-        text: ME.util.normalizeCue(c.text),
-      }))
+    const rawNormalized = cues
+      .map((c, rawIdx) => {
+        const norm = ME.util.normalizeCue(c.text);
+        return {
+          rawIdx,
+          start: Number(c.start) || 0,
+          end: Number(c.end) || 0,
+          rawText: norm,
+          text: norm,
+          aliases: norm ? [norm] : [],
+        };
+      })
       .filter((c) => c.text && c.end >= c.start);
+
+    if (!rawNormalized.length) return [];
+
+    // Khử lặp tuần tự cho VTT kiểu Rollup 2 dòng (rất phổ biến trên Coursera/Udemy/YouTube ASR:
+    // Cue 1 = "Line 1", Cue 2 = "Line 1 Line 2", Cue 3 = "Line 2 Line 3") TRƯỚC KHI chia nhóm câu,
+    // đảm bảo không bao giờ bị lặp lại "Line 2" ở đầu nhóm câu tiếp theo!
+    const cleanList = [];
+    for (const item of rawNormalized) {
+      if (!cleanList.length) {
+        cleanList.push(item);
+        continue;
+      }
+      const prev = cleanList[cleanList.length - 1];
+      if (item.start - prev.end <= 2.2) {
+        const stripped = stripPrefixOverlap(prev.rawText, item.text);
+        if (!stripped) {
+          prev.end = Math.max(prev.end, item.end);
+          if (!prev.aliases.includes(item.rawText)) prev.aliases.push(item.rawText);
+          continue;
+        }
+        item.text = stripped;
+      }
+      cleanList.push(item);
+    }
 
     if (!cleanList.length) return [];
 
@@ -121,7 +205,25 @@
     }
 
     if (cur) groups.push(cur);
+
+    // Khử chồng lấp thời gian giữa các nhóm liên tiếp (khi VTT gốc có cue chồng nhau) để findSentenceAt không nhảy lùi
+    for (let i = 0; i < groups.length - 1; i++) {
+      if (groups[i].end > groups[i + 1].start) {
+        groups[i].end = Math.max(groups[i].start + 0.18, groups[i + 1].start - 0.02);
+      }
+    }
+
     return groups;
+  }
+
+  function groupMatchesCue(g, normCue) {
+    if (!g || !normCue) return false;
+    return g.cues.some(
+      (c) =>
+        c.text === normCue ||
+        c.rawText === normCue ||
+        (Array.isArray(c.aliases) && c.aliases.includes(normCue))
+    );
   }
 
   // Tìm câu đã gộp chứa cue đang phát tại thời điểm videoTime.
@@ -130,24 +232,25 @@
     const t = Number(videoTime) || 0;
     const normCue = ME.util.normalizeCue(currentCueText);
 
-    // 1) Ưu tiên nhóm khớp thời gian VÀ chứa đúng nội dung cue hiện tại
-    const timeMatches = groups.filter((g) => t >= g.start - 0.3 && t <= g.end + 0.35);
+    // 1) Ưu tiên nhóm khớp thời gian VÀ chứa đúng cue hiện tại
+    const timeMatches = groups.filter((g) => t >= g.start - 0.45 && t <= g.end + 0.35);
     if (normCue && timeMatches.length) {
-      const exact = timeMatches.find(
-        (g) =>
-          g.cues.some((c) => c.text === normCue) ||
-          g.text.includes(normCue)
-      );
-      if (exact) return exact;
+      const exactCue = timeMatches.find((g) => groupMatchesCue(g, normCue));
+      if (exactCue) return exactCue;
+      if (normCue.length >= 10) {
+        const subMatch = timeMatches.find((g) => g.text.includes(normCue));
+        if (subMatch) return subMatch;
+      }
     }
-    if (timeMatches.length) return timeMatches[0];
 
-    // 2) Dự phòng nếu clock lệch nhẹ: tìm nhóm có cue trùng chữ gần thời điểm t nhất
+    // 2) Nếu có normCue cụ thể: tìm nhóm gần thời điểm hiện tại nhất chứa đúng cue đó
     if (normCue) {
       let best = null;
       let bestDist = Infinity;
       for (const g of groups) {
-        if (!g.cues.some((c) => c.text === normCue) && !g.text.includes(normCue)) continue;
+        const matched =
+          groupMatchesCue(g, normCue) || (normCue.length >= 10 && g.text.includes(normCue));
+        if (!matched) continue;
         const dist = t < g.start ? g.start - t : t > g.end ? t - g.end : 0;
         if (dist < bestDist && dist <= 5) {
           best = g;
@@ -157,14 +260,21 @@
       if (best) return best;
     }
 
+    if (timeMatches.length) return timeMatches[timeMatches.length - 1];
     return null;
   }
 
-  // Bộ đệm trượt cho trang không có VTT trước (Udemy) + ghi nhận lịch sử câu cho Gemini.
+  // Bộ đệm trực tiếp cho trang đọc DOM (Udemy, Bilibili, TED...):
+  // - Ở chế độ mặc định trực tiếp (mergeEnabled: false): KHÔNG ghép lặp lại cue cũ đã hiện trên màn hình,
+  //   đồng thời tự cắt phần gối đầu nếu DOM của trang web cuộn lặp lại câu trước ("A" -> "A + B" => chỉ lấy "B"),
+  //   và lưu 3 câu gần nhất làm ngữ cảnh cho AI dịch chuẩn xác câu đang dở.
+  // - Ở chế độ gộp tĩnh (mergeEnabled: true): khi vượt ngưỡng 3 cue không dấu chấm thì chốt nguyên cụm sang lịch sử
+  //   thay vì trượt cửa sổ từng cue một gây lặp 3 lần liên tiếp.
   function createLiveMerger() {
     let openCues = []; // [{ text, lastSeenTime, ended }]
-    let completed = []; // string[] các câu hoàn chỉnh gần nhất
+    let completed = []; // string[] các câu gần nhất làm ngữ cảnh cho Gemini/OpenRouter
     let activeCueText = "";
+    let lastCueTime = -1;
     let lastTickVideoTime = -1;
 
     function pushCompleted(sentence) {
@@ -180,6 +290,7 @@
       openCues = [];
       completed = [];
       activeCueText = "";
+      lastCueTime = -1;
       lastTickVideoTime = -1;
     }
 
@@ -191,28 +302,44 @@
         // Người dùng vừa tua video -> xoá bộ đệm trượt cũ
         openCues = [];
         activeCueText = "";
+        lastCueTime = -1;
       }
       lastTickVideoTime = vt;
-      if (currentText && openCues.length && openCues[openCues.length - 1].text === currentText) {
-        openCues[openCues.length - 1].lastSeenTime = vt;
+      if (currentText) {
+        lastCueTime = vt;
+        if (openCues.length && openCues[openCues.length - 1].text === currentText) {
+          openCues[openCues.length - 1].lastSeenTime = vt;
+        }
       }
     }
 
     function onCue(cueText, videoTime, { mergeEnabled = true } = {}) {
       const norm = ME.util.normalizeCue(cueText);
       if (!norm) {
-        activeCueText = "";
         return { sentenceText: "", previousSentences: completed.slice(-3) };
       }
 
       const vt = Number.isFinite(Number(videoTime)) ? Number(videoTime) : 0;
 
       if (!mergeEnabled) {
+        let delta = norm;
         if (activeCueText && activeCueText !== norm) {
+          const gap = lastCueTime >= 0 ? vt - lastCueTime : 0;
+          if (gap >= -0.3 && gap <= 8.0) {
+            delta = stripPrefixOverlap(activeCueText, norm);
+          }
           pushCompleted(activeCueText);
+        } else if (activeCueText === norm) {
+          lastCueTime = vt;
+          return { sentenceText: norm, previousSentences: completed.slice(-3) };
         }
         activeCueText = norm;
-        return { sentenceText: norm, previousSentences: completed.slice(-3) };
+        lastCueTime = vt;
+        return {
+          sentenceText: delta,
+          skipDuplicate: !delta,
+          previousSentences: completed.slice(-3),
+        };
       }
 
       // Nếu cue vừa rồi đã kết thúc câu (.?!), đóng bộ đệm cũ sang completed trước khi nhận cue mới.
@@ -226,25 +353,38 @@
         }
       }
 
-      if (!openCues.length || openCues[openCues.length - 1].text !== norm) {
-        // Đảm bảo tổng độ dài không vượt ngưỡng: nếu quá dài thì đẩy bớt cue đầu vào lịch sử.
-        const maxLiveChars = charBudgetFor(norm, 0);
-        while (
-          openCues.length &&
-          (joinCueList([...openCues.map((x) => x.text), norm]).length > maxLiveChars ||
-            openCues.length >= 3)
+      const cleanIncoming = openCues.length
+        ? stripPrefixOverlap(openCues[openCues.length - 1].text, norm)
+        : norm;
+      if (!cleanIncoming) {
+        activeCueText = norm;
+        return {
+          sentenceText: joinCueList(openCues.map((x) => x.text)),
+          previousSentences: completed.slice(-3),
+        };
+      }
+
+      if (!openCues.length || openCues[openCues.length - 1].text !== cleanIncoming) {
+        // Nếu quá 3 cue hoặc vượt ngưỡng ký tự mà vẫn chưa có dấu kết câu -> chốt gọn cả cụm sang completed,
+        // mở cụm mới tinh (tuyệt đối KHÔNG shift từng cue kiểu [C1,C2,C3] -> [C2,C3,C4] gây lặp lại C2+C3!).
+        const maxLiveChars = charBudgetFor(cleanIncoming, 0);
+        if (
+          openCues.length >= 3 ||
+          (openCues.length &&
+            joinCueList([...openCues.map((x) => x.text), cleanIncoming]).length > maxLiveChars)
         ) {
-          const dropped = openCues.shift();
-          if (dropped) pushCompleted(dropped.text);
+          pushCompleted(joinCueList(openCues.map((x) => x.text)));
+          openCues = [];
         }
         openCues.push({
-          text: norm,
+          text: cleanIncoming,
           lastSeenTime: vt,
-          ended: endsSentence(norm),
+          ended: endsSentence(cleanIncoming),
         });
       }
 
       activeCueText = norm;
+      lastCueTime = vt;
       const sentenceText = joinCueList(openCues.map((x) => x.text));
 
       return {
@@ -263,6 +403,7 @@
 
   ME.merger = {
     endsSentence,
+    stripPrefixOverlap,
     mergeCues,
     findSentenceAt,
     createLiveMerger,

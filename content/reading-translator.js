@@ -986,7 +986,8 @@
   }
 
   // --- Sự kiện chuột bôi đen & phím tắt trên trang ---
-  document.addEventListener("mouseup", (e) => {
+  if (document && document.addEventListener) {
+    document.addEventListener("mouseup", (e) => {
     if (isEditableOrInternal(e.target)) return;
     clearTimeout(selectionTimer);
     selectionTimer = setTimeout(() => {
@@ -1020,12 +1021,14 @@
     }, 140);
   });
 
-  document.addEventListener("mousedown", (e) => {
-    if (hostEl && (e.target === hostEl || hostEl.contains(e.target))) return;
-    hideChip();
-  });
+    document.addEventListener("mousedown", (e) => {
+      if (hostEl && (e.target === hostEl || hostEl.contains(e.target))) return;
+      hideChip();
+    });
+  }
 
-  window.addEventListener("keydown", (e) => {
+  if (window && window.addEventListener) {
+    window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       hideChip();
       if (cardEl && cardEl.style.display !== "none") {
@@ -1048,7 +1051,8 @@
         }
       }
     }
-  });
+    });
+  }
 
   // Lắng nghe lệnh từ Menu chuột phải (service worker) hoặc từ Popup
   try {

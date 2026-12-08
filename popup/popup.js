@@ -3,6 +3,8 @@
   const KEY = S.STORAGE_KEY;
   const BUILTIN_HOST_RE =
     /(^|\.)(udemy\.com|udemybusiness\.com|coursera\.org|youtube\.com|bilibili\.com)$/i;
+  const DUB_HOST_RE =
+    /(^|\.)(udemy\.com|udemybusiness\.com|coursera\.org|youtube\.com)$/i;
   const $ = (id) => document.getElementById(id);
 
   $("ver").textContent = chrome.runtime.getManifest().version;
@@ -67,6 +69,9 @@
       const u = new URL(activeTab.url);
       const originPattern = `${u.protocol}//${u.hostname}/*`;
       $("siteHostLabel").textContent = u.hostname;
+      if ($("dubbingRow")) {
+        $("dubbingRow").style.display = DUB_HOST_RE.test(u.hostname) ? "flex" : "none";
+      }
 
       if (BUILTIN_HOST_RE.test(u.hostname)) {
         $("siteBadge").textContent = "✓ Hỗ trợ sẵn";
@@ -127,6 +132,7 @@
     $("showOriginal").checked = s.showOriginal != null ? !!s.showOriginal : !!s.showEnglish;
     $("showVietnamese").checked = !!s.showVietnamese;
     $("showReading").checked = s.showReading !== false;
+    if ($("dubbingEnabled")) $("dubbingEnabled").checked = !!s.dubbingEnabled;
     $("autoPause").checked = !!s.autoPause;
     $("shadowingMode").checked = !!s.shadowingMode;
     $("translateEngine").value = s.translateEngine;
@@ -139,7 +145,8 @@
     savePatch({ showOriginal: val, showEnglish: val });
   });
 
-  for (const id of ["showVietnamese", "showReading", "autoPause", "shadowingMode"]) {
+  for (const id of ["showVietnamese", "showReading", "dubbingEnabled", "autoPause", "shadowingMode"]) {
+    if (!$(id)) continue;
     $(id).addEventListener("change", () => {
       savePatch({ [id]: $(id).checked });
     });

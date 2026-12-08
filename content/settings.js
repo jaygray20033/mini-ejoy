@@ -32,6 +32,12 @@
     ME.config.showControlBar = current.showControlBar;
     ME.config.shadowingMode = current.shadowingMode;
     ME.config.loopCount = current.loopCount;
+    ME.config.dubbingEnabled = !!current.dubbingEnabled;
+    ME.config.dubVoiceProvider = current.dubVoiceProvider || "auto";
+    ME.config.dubVoiceName = current.dubVoiceName || "Kore";
+    ME.config.dubDuckVolume = current.dubDuckVolume != null ? current.dubDuckVolume : 0.15;
+    ME.config.dubVolume = current.dubVolume != null ? current.dubVolume : 1.0;
+    ME.config.dubRate = current.dubRate != null ? current.dubRate : 1.0;
     ME.config.position = current.position;
     ME.config.marginPx = current.marginPx;
     ME.config.viFontSize = current.viFontSize + "px";

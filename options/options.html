@@ -330,6 +330,69 @@
   </section>
 
   <section class="card">
+    <h2>🎧 Thuyết minh tiếng Việt (AI Dubbing — Coursera, Udemy &amp; YouTube)</h2>
+    <p class="sub">Dành cho lúc vừa nghe giảng vừa gõ code: đọc trọn câu tiếng Việt bằng giọng AI ấm, giữ nguyên cao độ (không chói tai kiểu YouTube Dubbing) và tự làm nhỏ tiếng giảng viên gốc.</p>
+    <label class="row" style="margin-top:6px">
+      <span class="label">
+        <b>Bật thuyết minh tiếng Việt trên video</b>
+        <small>Chỉ hoạt động trên <b>Coursera</b>, <b>Udemy</b> và <b>YouTube</b> (phím tắt bật/tắt nhanh trên video: <code>Alt + V</code> hoặc nút <code>🎧 Dub</code>). Vẫn đọc mượt ngay cả khi bạn tắt dòng chữ phụ đề hoặc chuyển sang cửa sổ VS Code.</small>
+      </span>
+      <span class="control"><input type="checkbox" id="dubbingEnabled"></span>
+    </label>
+    <label class="row">
+      <span class="label">
+        <b>Nguồn giọng đọc (Voice Engine)</b>
+        <small>Tự động: ưu tiên giọng Studio 24kHz của Gemini nếu có key, hết hạn mức hoặc chưa có key tự chuyển sang giọng Microsoft HoaiMy/NamMinh Neural (0 tốn quota).</small>
+      </span>
+      <span class="control">
+        <select id="dubVoiceProvider">
+          <option value="auto">Tự động (Gemini Studio 24kHz → Neural tự nhiên)</option>
+          <option value="gemini">Gemini Studio TTS 24kHz (ấm &amp; tự nhiên nhất)</option>
+          <option value="browser">Giọng Neural trình duyệt (HoaiMy/NamMinh — 0 tốn quota)</option>
+          <option value="cloud">Cloud TTS tiêu chuẩn (nhẹ, không cần key)</option>
+        </select>
+      </span>
+    </label>
+    <div class="row">
+      <span class="label">
+        <b>Chọn giọng đọc yêu thích</b>
+        <small>Kore (Nữ ấm) và Charon (Nam trầm) được tinh chỉnh rất êm tai khi nghe bài giảng lập trình dài.</small>
+      </span>
+      <span class="control">
+        <select id="dubVoiceName">
+          <option value="Kore">Kore — Nữ ấm áp, rõ chữ (khuyến nghị)</option>
+          <option value="Aoede">Aoede — Nữ dịu dàng, truyền cảm</option>
+          <option value="Charon">Charon — Nam trầm ấm, điềm đạm (giảng viên)</option>
+          <option value="Puck">Puck — Nam trẻ trung, linh hoạt</option>
+          <option value="Fenrir">Fenrir — Nam dày giọng, dứt khoát</option>
+        </select>
+        <button type="button" id="previewDubVoice">🔊 Nghe thử giọng</button>
+      </span>
+    </div>
+    <div id="dubPreviewResult" class="test-out" role="status" aria-live="polite"></div>
+    <label class="row">
+      <span class="label">
+        <b>Âm lượng tiếng giảng viên gốc giữ lại làm nền</b>
+        <small>0% = tắt hẳn tiếng Anh gốc khi đọc; 15% = nghe thoang thoảng tiếng gõ phím/nhấn giọng mà không lấn tiếng Việt.</small>
+      </span>
+      <span class="control">
+        <input type="range" id="dubDuckVolume" min="0" max="0.6" step="0.05">
+        <output id="dubDuckVolumeOut">15 %</output>
+      </span>
+    </label>
+    <label class="row">
+      <span class="label">
+        <b>Tốc độ giọng thuyết minh cơ bản</b>
+        <small>Tự động đồng bộ theo tốc độ video (1x, 1.25x…) và tự nhích nhẹ không đổi cao độ nếu câu dịch dài.</small>
+      </span>
+      <span class="control">
+        <input type="range" id="dubRate" min="0.85" max="1.35" step="0.05">
+        <output id="dubRateOut">1.00x</output>
+      </span>
+    </label>
+  </section>
+
+  <section class="card">
     <h2 data-i18n="opt.secTranslate">Dịch chuẩn hơn · Gemini AI · OpenRouter Free &amp; Dịch bài đọc</h2>
     <label class="row">
       <span class="label"><b>Hiện nút nổi <code>📖 Dịch ngữ cảnh</code> khi bôi đen đoạn văn</b><small>Bôi đen đoạn bất kỳ trên Coursera, Udemy hoặc web đã bật để dịch ngay (phím nhanh: <code>Alt + D</code>). Trên mọi trang web khác bạn cũng có thể bấm <b>chuột phải → Mini Ejoy: Dịch đoạn bôi đen / Dịch cả bài viết</b>.</small></span>

@@ -5,6 +5,7 @@
 // - Luôn kẹp chặt toạ độ nằm gọn bên trong khung <video> & màn hình, tuyệt đối không bay ra ngoài đỉnh video.
 (() => {
   const ME = window.MiniEjoy;
+  if (!ME || ME.overlay) return;
   const C = ME.config;
   const DRAG_STORAGE_KEY = "miniEjoyOverlayDragV1";
 
@@ -301,6 +302,7 @@
           <button class="cbtn" data-cmd="repeat-subtitle" type="button" title="Lặp lại câu hiện tại (Alt + R)">🔁</button>
           <button class="cbtn" data-cmd="next-subtitle" type="button" title="Câu sau (Alt + .)">⏭</button>
           <span class="sep"></span>
+          <button class="cbtn" data-cmd="toggle-dubbing" type="button" title="🎧 Thuyết minh tiếng Việt — vừa nghe vừa gõ code (Alt + V)">🎧 Dub</button>
           <button class="cbtn" data-cmd="toggle-shadowing" type="button" title="Shadowing: tự dừng cuối mỗi câu (Alt + S)">🗣</button>
           <button class="cbtn" data-cmd="bookmark-subtitle" type="button" title="Lưu Bookmark câu hiện tại (Alt + B)">🔖</button>
           <button class="cbtn" data-cmd="explain-sentence" type="button" title="💡 Giải thích câu bằng AI (Alt + G)">💡</button>
@@ -474,10 +476,18 @@
       .split(/[-_]/)[0]
       .toUpperCase();
     const showOrigOn = isShowOriginalSettingOn();
+    const dubSupported = !!(
+      ME.dubbing &&
+      ME.dubbing.isSupportedSite &&
+      ME.dubbing.isSupportedSite()
+    );
+    const dubOn = !!(dubSupported && C.dubbingEnabled);
 
     const key = [
       showCtrl ? 1 : 0,
       loopLabel,
+      dubSupported ? 1 : 0,
+      dubOn ? 1 : 0,
       C.shadowingMode ? 1 : 0,
       state.shadowPaused ? 1 : 0,
       bmLabel,
@@ -494,9 +504,14 @@
     lastRender.ctrlKey = key;
 
     ctrlBar.style.display = showCtrl ? "inline-flex" : "none";
-    ctrlBar.classList.toggle("pinned", !!(loop.active || state.shadowPaused || transcriptOpen));
+    ctrlBar.classList.toggle("pinned", !!(loop.active || state.shadowPaused || transcriptOpen || dubOn));
     if (resetPosBtn) {
       resetPosBtn.style.display = customPos ? "inline-flex" : "none";
+    }
+
+    if (ctrlBtns["toggle-dubbing"]) {
+      ctrlBtns["toggle-dubbing"].style.display = dubSupported ? "inline-flex" : "none";
+      ctrlBtns["toggle-dubbing"].classList.toggle("on", dubOn);
     }
 
     if (ctrlBtns["repeat-subtitle"]) {

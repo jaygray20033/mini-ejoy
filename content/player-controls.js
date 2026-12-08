@@ -13,6 +13,7 @@
 // - Alt + H         : Mở/đóng bảng Transcript song ngữ (toggle-transcript)
 (() => {
   const ME = window.MiniEjoy;
+  if (!ME || ME.playerControls) return;
   const C = ME.config;
 
   const hoverSources = new Set();
@@ -43,6 +44,7 @@
     KeyB: "bookmark-subtitle",
     KeyG: "explain-sentence",
     KeyH: "toggle-transcript",
+    KeyV: "toggle-dubbing",
   };
 
   function activeVideo() {
@@ -201,6 +203,11 @@
         if (ME.transcriptPanel && ME.transcriptPanel.toggle) {
           ME.transcriptPanel.toggle();
           if (ME.engine) ME.overlay.render(ME.engine.state);
+        }
+        return true;
+      case "toggle-dubbing":
+        if (ME.dubbing && ME.dubbing.toggle) {
+          ME.dubbing.toggle();
         }
         return true;
       default:

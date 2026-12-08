@@ -27,6 +27,11 @@ import {
   readingCacheClear,
 } from "../lib/reading-ai.js";
 import {
+  synthesizeDubSpeech,
+  clearDubAudioCache,
+  GEMINI_TTS_VOICES,
+} from "../lib/tts-dub.js";
+import {
   getGlossary,
   saveGlossary,
   upsertGlossaryEntry,
@@ -91,6 +96,7 @@ const CONTENT_JS_FILES = [
   "content/ai-modal.js",
   "content/word-popup.js",
   "content/player-controls.js",
+  "content/dubbing.js",
   "content/reading-translator.js",
   "content/main.js",
 ];
@@ -316,6 +322,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           geminiModel: msg.geminiModel,
           openrouterModel: msg.openrouterModel,
           protectProperNouns: !!msg.protectProperNouns,
+          liveSubtitle: !!msg.liveSubtitle,
           context: msg.context || {},
         });
         return { ok: true, ...result };
@@ -394,6 +401,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           action: msg.action || "translate-selection",
           fallbackText: msg.fallbackText || "",
         });
+
+      case "dub-synthesize":
+        return await synthesizeDubSpeech({
+          text: msg.text,
+          provider: msg.provider || "auto",
+          voice: msg.voice || "Kore",
+          lang: msg.lang || "vi",
+          isPrefetch: !!msg.isPrefetch,
+        });
+      case "dub-voices":
+        return { ok: true, voices: GEMINI_TTS_VOICES };
 
       case "glossary-get":
         return { ok: true, entries: await getGlossary() };
@@ -560,9 +578,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "cache-stats":
         return { ok: true, ...(await cacheStats()) };
       case "clear-translate-cache":
+        clearDubAudioCache();
         await Promise.all([cacheClear(), aiCacheClear(), readingCacheClear()]);
         return { ok: true };
       case "wipe-all-data": {
+        clearDubAudioCache();
         await Promise.all([
           cacheClear(),
           aiCacheClear(),

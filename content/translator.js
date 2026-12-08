@@ -5,9 +5,10 @@
 // - Tự vô hiệu hoá cache trong trang khi người dùng cập nhật Glossary hoặc đổi engine/model
 (() => {
   const ME = window.MiniEjoy;
+  if (!ME || ME.translator) return;
   const MAX_CONCURRENT = 4;
-  const TIMEOUT_MS = 16000;
-  const BATCH_TIMEOUT_MS = 22000;
+  const TIMEOUT_MS = 20000;
+  const BATCH_TIMEOUT_MS = 28000;
   const GLOSSARY_KEY = "miniEjoyGlossaryV1";
 
   const pending = new Map(); // cacheKey -> Promise<string|null> (chỉ cho câu đơn trực tiếp)
@@ -59,6 +60,7 @@
   }
 
   function currentPayloadOptions(context, sampleText = "") {
+    const baseCtx = context || (ME.util && ME.util.getPageContext ? ME.util.getPageContext() : {});
     return {
       from: effectiveFromLang(sampleText),
       to: effectiveToLang(),
@@ -66,7 +68,7 @@
       geminiModel: ME.config.geminiModel || "gemini-2.5-flash",
       openrouterModel: ME.config.openrouterModel || "openrouter/free",
       protectProperNouns: !!ME.config.protectProperNouns,
-      context: context || (ME.util && ME.util.getPageContext ? ME.util.getPageContext() : {}),
+      context: ME.config.dubbingEnabled ? { ...baseCtx, spokenMode: true } : baseCtx,
     };
   }
 
@@ -106,6 +108,7 @@
           {
             type: "translate",
             text,
+            liveSubtitle: true,
             ...opts,
           },
           (res) => {
@@ -150,8 +153,16 @@
     if (pending.has(key)) return pending.get(key);
 
     const promise = new Promise((resolve) => {
-      // Đưa câu đang phát hiện tại lên ĐẦU hàng đợi (LIFO) để không phải chờ sau các câu cũ đã trôi qua
+      // Đưa câu đang phát hiện tại lên ĐẦU hàng đợi (LIFO) và tự cắt bỏ các câu cũ đã trôi qua quá 2 nhịp
+      // để không làm kẹt 4 luồng xử lý và không đốt oan quota RPM của Gemini / OpenRouter!
       queue.unshift({ text: value, key, context, resolve });
+      while (queue.length > 2) {
+        const stale = queue.pop();
+        if (stale) {
+          pending.delete(stale.key);
+          stale.resolve(null);
+        }
+      }
       pump();
     });
     pending.set(key, promise);

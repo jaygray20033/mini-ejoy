@@ -71,7 +71,13 @@
 
       const vt = Number(video.currentTime) || 0;
       const active = record.cues.filter((c) => vt >= c.start && vt <= c.end);
-      const text = active
+      if (!active.length) return null;
+      let maxStart = active[0].start;
+      for (let i = 1; i < active.length; i++) {
+        if (active[i].start > maxStart) maxStart = active[i].start;
+      }
+      const newest = active.filter((c) => Math.abs(c.start - maxStart) <= 0.08);
+      const text = newest
         .map((c) => (ME.util && ME.util.cleanCue ? ME.util.cleanCue(c.text) : c.text))
         .filter(Boolean)
         .join(" ")

@@ -8,6 +8,7 @@
 // - Cung cấp dữ liệu cho bảng Transcript song ngữ bên cạnh
 (() => {
   const ME = window.MiniEjoy;
+  if (!ME || ME.engine) return;
   const C = ME.config;
 
   const SPEED_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -67,6 +68,8 @@
   let lastActiveSentenceForShadow = "";
   let pendingJumpSec = parseHashJumpSec();
   let lastRawCue = null;
+  let lastNormalizedCue = "";
+  let emptyCueSince = 0;
   let lastPosTickAt = -Infinity;
   let networkDegraded = false;
   let lastOfflineToastAt = -Infinity;
@@ -107,6 +110,7 @@
   // dừng ngay ở bộ dò đầu tiên đọc được chữ và ghi log rõ đang dùng cách nào.
   function createUniversalAdapter() {
     let lastHit = null;
+    let presetEverMatched = false;
     const D = ME.detectors || {};
 
     const matchedPreset = D.presets && D.presets.matchPreset ? D.presets.matchPreset() : null;
@@ -116,13 +120,17 @@
         : null;
 
     function getChain() {
-      // Trên các trang đã có Preset chuẩn (YouTube, Udemy, Coursera, Bilibili...),
-      // KHÔNG rơi xuống domHeuristic lúc video đang nghỉ im lặng để tránh bắt nhầm chữ rác / nóc khung player!
+      // Trên YouTube & Udemy: khoá cứng dùng Preset chuyên biệt ngay từ giây 0 (tránh textTracks tự gán track.mode='hidden'
+      // làm xung đột DOM phụ đề gốc của Udemy hoặc nhảy qua lại giữa 2 detector).
+      // Trên Coursera & các preset khác: khoá vào Preset ngay khi đã đọc được câu đầu tiên (vẫn giữ vttTrack dự phòng nếu CORS chặn track).
+      const strictPresetOnly =
+        !!(matchedPreset && (matchedPreset.id === "youtube" || matchedPreset.id === "udemy"));
+      const lockToPreset = strictPresetOnly || !!(matchedPreset && presetEverMatched);
       const base = [
         D.savedRule,
         D.presets,
-        D.textTracks,
-        D.vttTrack,
+        lockToPreset ? null : D.textTracks,
+        lockToPreset ? null : D.vttTrack,
         matchedPreset ? null : D.domHeuristic,
         D.subtitleFile,
       ].filter(Boolean);
@@ -167,6 +175,7 @@
 
       onReset(reason) {
         lastHit = null;
+        presetEverMatched = false;
         if (presetLegacy && presetLegacy.onReset) presetLegacy.onReset(reason);
         if (D.vttTrack && D.vttTrack.reset && reason === "url-change") D.vttTrack.reset();
         if (D.domHeuristic && D.domHeuristic.reset && reason === "url-change") {
@@ -226,6 +235,7 @@
         }
 
         lastHit = found;
+        if (detRefIsPreset(found)) presetEverMatched = true;
         uAdapter.showOriginal = !!found.showOriginal;
         uAdapter.showEnglish = !!found.showOriginal;
 
@@ -279,6 +289,10 @@
         return { x: r.left + r.width / 2, y: r.bottom - 68 };
       },
     };
+
+    function detRefIsPreset(found) {
+      return !!(found && String(found.detectorId || "").startsWith("preset:"));
+    }
 
     return uAdapter;
   }
@@ -402,6 +416,8 @@
     }
     clearLoop();
     lastRawCue = null;
+    lastNormalizedCue = "";
+    emptyCueSince = 0;
     state.currentText = "";
     state.readingText = "";
     state.detectedLang = "";
@@ -457,6 +473,7 @@
       }
       if (adapter && adapter.onSeek) adapter.onSeek();
       if (liveMerger) liveMerger.reset();
+      emptyCueSince = 0;
       state.shadowPaused = false;
     };
     const onRate = () => {
@@ -889,15 +906,18 @@
     }
 
     if (liveMerger) {
-      const useLiveMerge = mergeOn && !(adapter && adapter.handlesOwnMerge);
-      const live = liveMerger.onCue(cueText, vt, { mergeEnabled: useLiveMerge });
+      // Với trang chỉ đọc DOM trực tiếp (Udemy, Bilibili, TED... không có VTT nạp trước):
+      // TUYỆT ĐỐI không ghép nối lùi các cue cũ đã hiện trên màn hình vào cue mới (gây lặp 2–3 lần cả Sub lẫn Dub),
+      // mà chỉ cắt phần gối đầu (nếu DOM trang web cuộn lặp lại vế trước) và gửi 3 câu trước làm ngữ cảnh cho AI!
+      const live = liveMerger.onCue(cueText, vt, { mergeEnabled: false });
       return {
-        sentenceText: live.sentenceText || cueText,
+        sentenceText: live.sentenceText || "",
+        skipDuplicate: !!live.skipDuplicate,
         context: { ...pageCtx, previousSentences: live.previousSentences },
       };
     }
 
-    return { sentenceText: cueText, context: { ...pageCtx, previousSentences: [] } };
+    return { sentenceText: cueText, skipDuplicate: false, context: { ...pageCtx, previousSentences: [] } };
   }
 
   function maybeUpdateReading(cueText, myToken) {
@@ -942,7 +962,36 @@
     if (cueText) ME.log("cue:", cueText);
     maybeUpdateReading(cueText, requestToken);
 
-    if (!cueText || !C.showVietnamese) {
+    if (!cueText || (!C.showVietnamese && !C.dubbingEnabled)) {
+      // Nếu chỉ là khoảng hở ngắn (100–350ms) giữa 2 cue con bên trong CÙNG MỘT câu gộp VTT/TimedText đang phát
+      // (kể cả khi câu gộp đang chờ dịch state.viText === '…' hoặc đã dịch xong), giữ nguyên trạng thái câu gộp
+      // để không bị huỷ/nháy tắt rồi dịch & đọc lặp lại từ đầu khi sang cue con kế tiếp!
+      if (
+        !cueText &&
+        (C.showVietnamese || C.dubbingEnabled) &&
+        C.mergeSubtitles !== false &&
+        state.sentenceText &&
+        state.viText &&
+        life.mergedTranscript &&
+        life.mergedTranscript.length &&
+        state.video &&
+        !state.video.paused &&
+        !state.video.ended
+      ) {
+        const vtNow = Number(state.video.currentTime) || 0;
+        const activeGroup = life.mergedTranscript.find(
+          (g) =>
+            g.text === state.sentenceText &&
+            vtNow >= g.start - 0.25 &&
+            vtNow <= g.end - 0.05
+        );
+        if (activeGroup) {
+          ME.overlay.render(state);
+          notifyListeners();
+          return;
+        }
+      }
+
       requestToken++;
       state.sentenceText = cueText || "";
       state.viText = "";
@@ -953,7 +1002,12 @@
       return;
     }
 
-    const { sentenceText, context } = resolveSentenceAndContext(cueText);
+    const { sentenceText, skipDuplicate, context } = resolveSentenceAndContext(cueText);
+    if (skipDuplicate || !sentenceText) {
+      ME.overlay.render(state);
+      notifyListeners();
+      return;
+    }
     state.sentenceText = sentenceText;
     refreshBookmarkFlag();
     recordSeenSentence(sentenceText, "");
@@ -1028,7 +1082,21 @@
       life.mergedTranscript = null;
       return;
     }
-    life.mergedTranscript = ME.merger.mergeCues(life.transcript);
+    const ownMerge = !!(adapter && adapter.handlesOwnMerge);
+    life.mergedTranscript = ownMerge
+      ? life.transcript
+          .map((c, index) => {
+            const norm = ME.util.normalizeCue(c.text);
+            return {
+              index,
+              start: Number(c.start) || 0,
+              end: Number(c.end) || 0,
+              text: norm,
+              cues: [{ ...c, rawText: norm, text: norm, aliases: norm ? [norm] : [] }],
+            };
+          })
+          .filter((g) => g.text && g.end >= g.start)
+      : ME.merger.mergeCues(life.transcript);
     ME.log(
       "gộp transcript:",
       life.transcript.length,
@@ -1036,8 +1104,13 @@
       life.mergedTranscript.length,
       "câu"
     );
-    if (state.enabled && state.currentText && C.showVietnamese && C.mergeSubtitles !== false) {
-      onCueChanged(state.currentText, true);
+    if (
+      state.enabled &&
+      state.currentText &&
+      (C.showVietnamese || C.dubbingEnabled) &&
+      C.mergeSubtitles !== false
+    ) {
+      onCueChanged(state.currentText, false);
     }
     // Dịch đón đầu ngay lập tức lô 12 câu đầu tiên vừa tải xong transcript (không đợi nhịp 2.5s)
     lastPrefetchAt = -Infinity;
@@ -1078,48 +1151,73 @@
   }
 
   function prefetchUpcoming(now) {
-    if (!state.enabled || !C.showVietnamese || !state.video) return;
+    if (!state.enabled || (!C.showVietnamese && !C.dubbingEnabled) || !state.video) return;
     if (now - lastPrefetchAt < 1200) return;
 
     const t = state.video.currentTime || 0;
     const pageCtx = ME.util.getPageContext ? ME.util.getPageContext() : {};
+    const batchTarget = Math.min(10, Math.max(6, Number(C.prefetchCount) || 10));
 
     if (C.mergeSubtitles !== false && life.mergedTranscript && life.mergedTranscript.length) {
       lastPrefetchAt = now;
-      const windowSec = Math.max(C.prefetchWindowSec || 30, 45);
-      const upcomingGroups = life.mergedTranscript
-        .filter((g) => g.end >= t && g.start <= t + windowSec)
-        .slice(0, C.prefetchCount || 12);
+      const windowSec = Math.max(C.prefetchWindowSec || 30, 65);
+      const windowGroups = life.mergedTranscript.filter(
+        (g) => g.end >= t && g.start <= t + windowSec && g.text && g.text !== state.sentenceText
+      );
+      if (!windowGroups.length) return;
 
-      if (!upcomingGroups.length) return;
-      const firstIdx = upcomingGroups[0].index;
+      // Đếm số câu liên tiếp ngay phía trước ĐÃ CÓ sẵn trong cache.
+      // Chỉ gửi lô prefetch mới khi vùng đệm phía trước còn < 4 câu đã dịch (tránh nhỏ giọt 1 câu/request mỗi 2 giây làm cháy RPM!).
+      let cachedAheadRun = 0;
+      for (const g of windowGroups) {
+        if (ME.translator.peek && ME.translator.peek(g.text)) {
+          cachedAheadRun++;
+        } else {
+          break;
+        }
+      }
+      if (cachedAheadRun >= 4) return;
+
+      const uncachedGroups = windowGroups
+        .filter((g) => !(ME.translator.peek && ME.translator.peek(g.text)))
+        .slice(0, batchTarget);
+      if (!uncachedGroups.length) return;
+
+      const firstIdx = uncachedGroups[0].index;
       const prev = life.mergedTranscript
         .slice(Math.max(0, firstIdx - 3), firstIdx)
         .map((g) => g.text);
+      const texts = uncachedGroups.map((g) => g.text);
 
-      const texts = upcomingGroups
-        .map((g) => g.text)
-        .filter((x) => x && x !== state.sentenceText);
-
-      if (texts.length) {
-        ME.log("prefetch theo lô", texts.length, "câu gộp");
-        ME.translator
-          .prefetchBatch(texts, { ...pageCtx, previousSentences: prev })
-          .then(() => notifyListeners());
-      }
+      ME.log("prefetch theo lô", texts.length, "câu gộp (đệm trước:", cachedAheadRun, ")");
+      ME.translator
+        .prefetchBatch(texts, { ...pageCtx, previousSentences: prev })
+        .then(() => notifyListeners());
       return;
     }
 
     if (!life.transcript || !life.transcript.length) return;
     lastPrefetchAt = now;
-    const texts = life.transcript
-      .filter((c) => c.end >= t && c.start <= t + C.prefetchWindowSec)
-      .slice(0, C.prefetchCount)
+    const rawWindowSec = Math.max(C.prefetchWindowSec || 30, 60);
+    const windowCues = life.transcript
+      .filter((c) => c.end >= t && c.start <= t + rawWindowSec)
       .map((c) => ME.util.normalizeCue(c.text))
       .filter((x) => x && x !== state.currentText);
+    if (!windowCues.length) return;
+
+    let cachedAheadRun = 0;
+    for (const txt of windowCues) {
+      if (ME.translator.peek && ME.translator.peek(txt)) cachedAheadRun++;
+      else break;
+    }
+    if (cachedAheadRun >= 4) return;
+
+    const texts = windowCues
+      .filter((txt) => !(ME.translator.peek && ME.translator.peek(txt)))
+      .slice(0, batchTarget);
 
     if (texts.length) {
-      ME.log("prefetch", texts.length, "cue");
+      ME.log("prefetch", texts.length, "cue (đệm trước:", cachedAheadRun, ")");
       ME.translator.prefetchBatch(texts, pageCtx).then(() => notifyListeners());
     }
   }
@@ -1192,10 +1290,27 @@
     }
 
     const raw = state.enabled ? adapter.getText(state) : "";
-    let text = state.currentText;
     if (raw !== lastRawCue) {
       lastRawCue = raw;
-      text = raw ? ME.util.normalizeCue(raw) : "";
+      lastNormalizedCue = raw ? ME.util.normalizeCue(raw) : "";
+    }
+    let text = lastNormalizedCue;
+    if (text) {
+      emptyCueSince = 0;
+    } else if (
+      !hasFullTranscript() &&
+      state.currentText &&
+      state.video &&
+      !state.video.paused &&
+      !state.video.ended
+    ) {
+      // Giữ 220ms chống nháy rỗng khi React/DOM của Udemy/YouTube vừa unmount node phụ đề để gắn lại câu mới
+      if (!emptyCueSince) emptyCueSince = now;
+      if (now - emptyCueSince < 220) {
+        text = state.currentText;
+      }
+    } else {
+      emptyCueSince = 0;
     }
     if (liveMerger && state.video) {
       liveMerger.touch(state.video.currentTime, state.currentText);
@@ -1226,6 +1341,9 @@
     if (adapter.onReset) adapter.onReset("toggle");
     if (liveMerger) liveMerger.reset();
     if (adapter.onToggle) adapter.onToggle(state.enabled);
+    lastRawCue = null;
+    lastNormalizedCue = "";
+    emptyCueSince = 0;
     state.currentText = "";
     state.sentenceText = "";
     state.viText = "";
@@ -1238,7 +1356,7 @@
   }
 
   function retranslateCurrent() {
-    if (!state.enabled || !state.currentText || !C.showVietnamese) return;
+    if (!state.enabled || !state.currentText || (!C.showVietnamese && !C.dubbingEnabled)) return;
     translatedSentence = "";
     onCueChanged(state.currentText, true);
   }
@@ -1252,7 +1370,7 @@
       state.shadowPaused = false;
     }
 
-    if (!C.showVietnamese) {
+    if (!C.showVietnamese && !C.dubbingEnabled) {
       requestToken++;
       ME.translator.cancelPending();
       state.viText = "";
@@ -1375,6 +1493,7 @@
   ME.engine = {
     start,
     toggle,
+    tickNow: () => tick(performance.now()),
     retranslateCurrent,
     prevCue,
     nextCue,

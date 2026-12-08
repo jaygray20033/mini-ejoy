@@ -81,8 +81,39 @@
   }
 
   function activeTrackCues(track) {
-    if (!track || !track.activeCues) return [];
-    return [...track.activeCues].map((c) => cleanCue(c.text)).filter(Boolean);
+    if (!track || !track.activeCues || !track.activeCues.length) return [];
+    const rawCues = [...track.activeCues]
+      .map((c) => ({
+        start: Number(c && c.startTime) || 0,
+        end: Number(c && c.endTime) || 0,
+        text: cleanCue(c && c.text),
+      }))
+      .filter((c) => c.text);
+    if (!rawCues.length) return [];
+
+    // Khi 2 cue VTT chồng lấp thời gian (cue cũ chưa hết hạn nhưng cue mới đã bắt đầu, rất phổ biến trên Coursera/Udemy),
+    // chỉ lấy nhóm cue có startTime mới nhất để không phát chuỗi ghép "Cue1 + Cue2" rồi lại phát "Cue2" lần nữa!
+    let maxStart = rawCues[0].start;
+    for (let i = 1; i < rawCues.length; i++) {
+      if (rawCues[i].start > maxStart) maxStart = rawCues[i].start;
+    }
+    const newest = rawCues.filter((c) => Math.abs(c.start - maxStart) <= 0.08);
+
+    const deduped = [];
+    for (const c of newest) {
+      const prev = deduped[deduped.length - 1];
+      if (prev) {
+        const pLow = prev.toLowerCase();
+        const cLow = c.text.toLowerCase();
+        if (cLow === pLow || pLow.endsWith(" " + cLow)) continue;
+        if (cLow.startsWith(pLow + " ")) {
+          deduped[deduped.length - 1] = c.text;
+          continue;
+        }
+      }
+      deduped.push(c.text);
+    }
+    return deduped;
   }
 
   function allTrackCues(track) {

@@ -29,6 +29,7 @@
     if (ME.transcriptPanel) ME.transcriptPanel.init(activeAdapter);
     if (ME.aiModal) ME.aiModal.init(activeAdapter);
     ME.playerControls.init({ onToggle: () => ME.engine.toggle() });
+    if (ME.dubbing && ME.dubbing.init) ME.dubbing.init();
     ME.wordPopup.init(activeAdapter);
   } catch (e) {
     console.error("[Mini Ejoy] Khởi động thất bại:", e);
